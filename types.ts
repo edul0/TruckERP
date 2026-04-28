@@ -31,6 +31,7 @@ export interface User {
   username: string;
   password: string; // In a real-world app, this should be a hash
   role: Role;
+  profilePicture?: string;
 }
 
 export type View = 'dashboard' | 'motorista-interno' | 'motorista-externo' | 'user-management' | 'driver-management' | 'advanced-reports' | 'tracking' | 'maintenance' | 'fleet';

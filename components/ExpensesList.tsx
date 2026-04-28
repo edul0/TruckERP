@@ -16,6 +16,7 @@ import {
 import { ExpensesModal } from './ExpensesModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ImportModal } from './ImportModal';
+import { DanfeModal } from './DanfeModal';
 
 interface ExpensesListProps {
   expenses: Expense[];
@@ -40,6 +41,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [toDelete, setToDelete] = useState<Expense | null>(null);
+  const [danfeExpense, setDanfeExpense] = useState<Expense | null>(null);
 
   const driverMap = useMemo(() => new Map(drivers.map(d => [d.id, d.name])), [drivers]);
 
@@ -145,7 +147,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                 <th className="p-3 text-xs font-bold text-gray-500 uppercase">Data</th>
                 <th className="p-3 text-xs font-bold text-gray-500 uppercase">Motorista</th>
                 <th className="p-3 text-xs font-bold text-gray-500 uppercase">Placa</th>
-                <th className="p-3 text-xs font-bold text-gray-500 uppercase">Destino</th>
+                <th className="p-3 text-xs font-bold text-gray-500 uppercase">Localização</th>
                 <th className="p-3 text-xs font-bold text-gray-500 uppercase text-right">Valor Frete</th>
                 <th className="p-3 text-xs font-bold text-gray-500 uppercase text-right">Custos</th>
                 <th className="p-3 text-xs font-bold text-gray-500 uppercase text-right">Líquido</th>
@@ -170,6 +172,13 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                     </td>
                     <td className="p-3">
                       <div className="flex items-center gap-2 md:opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button 
+                          onClick={() => setDanfeExpense(exp)}
+                          title="Gerar DANFE/CTe"
+                          className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
+                        >
+                          <FileText size={16} />
+                        </button>
                         <button 
                           onClick={() => { setEditingExpense(exp); setIsModalOpen(true); }}
                           className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
@@ -206,13 +215,14 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                     <p className="text-xs text-gray-500 font-mono">{exp.licensePlate}</p>
                   </div>
                   <div className="flex gap-1">
+                    <button onClick={() => setDanfeExpense(exp)} className="p-2 text-emerald-600 bg-emerald-50 rounded-lg"><FileText size={16} /></button>
                     <button onClick={() => { setEditingExpense(exp); setIsModalOpen(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
                     <button onClick={() => { setToDelete(exp); setIsConfirmOpen(true); }} className="p-2 text-red-600 bg-red-50 rounded-lg"><Trash2 size={16} /></button>
                   </div>
                 </div>
                 <div className="pt-2 border-t border-gray-50">
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-gray-500">Destino:</span>
+                    <span className="text-gray-500">Localização:</span>
                     <span className="font-medium text-gray-800">{exp.destination}</span>
                   </div>
                   <div className="flex justify-between text-sm">
@@ -258,6 +268,14 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
           isOpen={isImportModalOpen}
           onClose={() => setIsImportModalOpen(false)}
           onImport={onImportExpenses}
+        />
+      )}
+
+      {danfeExpense && (
+        <DanfeModal 
+          expense={danfeExpense}
+          driverName={driverMap.get(danfeExpense.driverId)}
+          onClose={() => setDanfeExpense(null)}
         />
       )}
     </div>

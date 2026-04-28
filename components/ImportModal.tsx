@@ -58,8 +58,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onImp
   };
 
   const downloadTemplate = () => {
-    const header = "Data;ID_Motorista;Placa;Destino;Valor_Frete;Abastecimento;Desp_Motorista;Pedagio;NF;Frete_Terceiro;Seguro;Carga_Descarga;Multas;Outros\n";
-    const example = "2025-04-28;d1;ABC-1234;Sao Paulo;5000;1200;150;80;12345;0;15;0;0;0";
+    const header = "Data;ID_Motorista;Placa;Origem_Destino;Valor_Frete;Abastecimento;Desp_Motorista;Pedagio;NF;Frete_Terceiro;Seguro;Carga_Descarga;Multas;Outros\n";
+    const example = "2025-04-28;d1;ABC-1234;SP - RJ;5000;1200;150;80;12345;0;15;0;0;0";
     const blob = new Blob([header + example], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');

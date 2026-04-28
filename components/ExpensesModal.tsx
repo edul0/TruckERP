@@ -94,7 +94,7 @@ export const ExpensesModal: React.FC<ExpensesModalProps> = ({ isOpen, type, driv
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-400 uppercase mb-1">Destino</label>
+            <label className="block text-xs font-bold text-gray-400 uppercase mb-1">Localização (Origem - Destino)</label>
             <input 
               type="text" 
               value={formData.destination} 

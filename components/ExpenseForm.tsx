@@ -121,7 +121,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ formType, drivers, onSubmit, 
                   />
             </div>
             <InputField label="Placa" id="licensePlate" value={formData.licensePlate} onChange={handleChange} required />
-            <InputField label="Destino" id="destination" value={formData.destination} onChange={handleChange} required />
+            <InputField label="Localização (Origem - Destino)" id="destination" value={formData.destination} onChange={handleChange} required />
             <InputField label="Nota Fiscal (NF)" id="invoice" value={formData.invoice} onChange={handleChange} />
             <InputField label="Valor do Frete (R$)" id="freightValue" type="number" value={formData.freightValue} onChange={handleChange} required />
             <InputField label="Frete Terceiro (R$)" id="thirdPartyFreight" type="number" value={formData.thirdPartyFreight} onChange={handleChange} />

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Expense, Driver, View, User, Role, Truck, MaintenanceRecord } from './types';
 import Sidebar from './components/Sidebar';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
@@ -22,6 +22,8 @@ import { fetchUserData, saveUserData } from './services/firebaseService';
 
 const ADMIN_VIEWS: View[] = ['user-management', 'fleet'];
 
+import { ErrorBoundary } from './ErrorBoundary';
+
 const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loginError, setLoginError] = useState<string>('');
@@ -34,6 +36,22 @@ const App: React.FC = () => {
   const [trucks, setTrucks] = useState<Truck[]>(DUMMY_TRUCKS);
   const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>(DUMMY_MAINTENANCE);
   const [trackingData, setTrackingData] = useState(DUMMY_TRACKING);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleProfilePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+       const file = e.target.files[0];
+       const reader = new FileReader();
+       reader.onloadend = () => {
+          const result = reader.result as string;
+          setCurrentUser(prev => prev ? {...prev, profilePicture: result} : prev);
+          setUsers(prevUsers => prevUsers.map(u => 
+             currentUser && u.id === currentUser.id ? {...u, profilePicture: result} : u
+          ));
+       };
+       reader.readAsDataURL(file);
+    }
+  };
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -235,6 +253,56 @@ const App: React.FC = () => {
   const deleteExpense = useCallback((expenseId: string) => {
     setExpenses(prevExpenses => prevExpenses.filter(e => e.id !== expenseId));
   }, []);
+
+  const handleCompleteCargo = useCallback((driverId: string, cargoId: string) => {
+    setTrackingData(prev => prev.map(driver => {
+      if (driver.driverId !== driverId) return driver;
+      
+      const finishedCargo = driver.pendingCargos.find(c => c.id === cargoId);
+      const newPending = driver.pendingCargos.filter(c => c.id !== cargoId);
+      
+      return {
+        ...driver,
+        currentLocation: finishedCargo ? {
+          ...driver.currentLocation,
+          lat: finishedCargo.lat,
+          lng: finishedCargo.lng,
+          speed: 0
+        } : driver.currentLocation,
+        routeHistory: finishedCargo ? [
+           ...driver.routeHistory, 
+           {lat: finishedCargo.lat, lng: finishedCargo.lng, timestamp: new Date().toISOString(), speed: 0}
+        ] : driver.routeHistory,
+        pendingCargos: newPending
+      };
+    }));
+  }, []);
+
+  const handleLinkExpense = useCallback((driverId: string, expense: Expense) => {
+    setTrackingData(prev => prev.map(driver => {
+      if (driver.driverId !== driverId) return driver;
+  
+      // Helper to get random coord near SP
+      const randomLat = -23.5505 + (Math.random() - 0.5) * 5;
+      const randomLng = -46.6333 + (Math.random() - 0.5) * 5;
+  
+      const newCargo = {
+        id: expense.id,
+        description: `NF: ${expense.invoice}`,
+        destination: expense.destination,
+        lat: randomLat,
+        lng: randomLng,
+        priority: Math.random() > 0.6 ? 'high' : 'medium' as any,
+        deadline: expense.date,
+        value: expense.freightValue || expense.thirdPartyFreight || 0
+      };
+      
+      return {
+        ...driver,
+        pendingCargos: [...driver.pendingCargos, newCargo]
+      };
+    }));
+  }, []);
   
   const handleBulkUpdateExpenses = useCallback((updates: Expense[], additions: Omit<Expense, 'id'>[], deletions: string[]) => {
     setExpenses(prevExpenses => {
@@ -299,7 +367,12 @@ const App: React.FC = () => {
       case 'advanced-reports':
         return <AdvancedReports expenses={expenses} drivers={drivers} />;
       case 'tracking':
-        return <TrackingMap trackingData={trackingData} />;
+        return <TrackingMap 
+           trackingData={trackingData} 
+           onCompleteCargo={handleCompleteCargo} 
+           expenses={expenses}
+           onLinkExpense={handleLinkExpense}
+        />;
       case 'user-management':
         if (currentUser?.role === 'admin') return <UserManagement 
             users={users} 
@@ -380,16 +453,36 @@ const App: React.FC = () => {
                   <span className="text-sm font-bold text-gray-800 leading-none">{currentUser.username}</span>
                   <span className="text-xs text-gray-400 font-medium">{currentUser.role === 'admin' ? 'Administrador' : 'Operador'}</span>
                </div>
-               <div className="h-8 w-8 md:h-10 md:w-10 bg-blue-100 border border-blue-200 rounded-full flex items-center justify-center text-blue-600 font-bold text-sm md:text-base">
-                 {currentUser.username.charAt(0)}
+               <div 
+                 className="relative h-8 w-8 md:h-10 md:w-10 bg-blue-100 border border-blue-200 rounded-full flex items-center justify-center text-blue-600 font-bold text-sm md:text-base cursor-pointer overflow-hidden group"
+                 onClick={() => fileInputRef.current?.click()}
+                 title="Alterar foto de perfil"
+               >
+                 {currentUser.profilePicture ? (
+                   <img src={currentUser.profilePicture} alt={currentUser.username} className="w-full h-full object-cover" />
+                 ) : (
+                   currentUser.username.charAt(0)
+                 )}
+                 <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                 </div>
                </div>
+               <input 
+                  type="file" 
+                  ref={fileInputRef} 
+                  onChange={handleProfilePhotoChange} 
+                  accept="image/*" 
+                  className="hidden" 
+               />
             </div>
           </div>
         </header>
         
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 bg-gray-50 relative custom-scrollbar">
-          <div className="max-w-[1600px] mx-auto">
-            {renderView()}
+        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 bg-gray-50 relative custom-scrollbar flex flex-col">
+          <div className="max-w-[1600px] w-full mx-auto flex-1 flex flex-col">
+            <ErrorBoundary>
+              {renderView()}
+            </ErrorBoundary>
           </div>
           
           {toastMessage && (
