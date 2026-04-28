@@ -164,7 +164,10 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                     <td className="p-3 text-sm text-gray-600 font-medium">{new Date(exp.date).toLocaleDateString('pt-BR', {timeZone: 'UTC'})}</td>
                     <td className="p-3 text-sm font-semibold text-gray-800">{driverMap.get(exp.driverId) || 'EX-FROTA'}</td>
                     <td className="p-3 text-sm text-gray-600 font-mono tracking-wider">{exp.licensePlate}</td>
-                    <td className="p-3 text-sm text-gray-600">{exp.destination}</td>
+                    <td className="p-3 text-sm text-gray-600">
+                      <div>{exp.destination}</div>
+                      {exp.clientName && <div className="text-xs text-blue-600 font-medium mt-0.5">{exp.clientName}</div>}
+                    </td>
                     <td className="p-3 text-sm font-bold text-emerald-600 text-right">{exp.freightValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
                     <td className="p-3 text-sm text-red-500 text-right">{costs.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
                     <td className={`p-3 text-sm font-bold text-right ${net < 0 ? 'text-red-600' : 'text-blue-600'}`}>
@@ -223,7 +226,10 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                 <div className="pt-2 border-t border-gray-50">
                   <div className="flex justify-between text-xs mb-1">
                     <span className="text-gray-500">Localização:</span>
-                    <span className="font-medium text-gray-800">{exp.destination}</span>
+                    <div className="font-medium text-gray-800 text-right">
+                       <div>{exp.destination}</div>
+                       {exp.clientName && <div className="text-blue-600">{exp.clientName}</div>}
+                    </div>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-500">Resultado:</span>

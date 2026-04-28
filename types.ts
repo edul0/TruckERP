@@ -5,6 +5,7 @@ export interface Expense {
   freightValue: number;
   licensePlate: string;
   destination: string;
+  clientName?: string;
   thirdPartyFreight: number;
   seguro: number;
   invoice: string;

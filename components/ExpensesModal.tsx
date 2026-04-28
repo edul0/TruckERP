@@ -18,6 +18,7 @@ export const ExpensesModal: React.FC<ExpensesModalProps> = ({ isOpen, type, driv
     freightValue: 0,
     licensePlate: '',
     destination: '',
+    clientName: '',
     thirdPartyFreight: 0,
     seguro: 0,
     invoice: '',
@@ -102,6 +103,16 @@ export const ExpensesModal: React.FC<ExpensesModalProps> = ({ isOpen, type, driv
               className="w-full p-2 border rounded-md text-sm"
               placeholder="Cidade - UF"
               required
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 uppercase mb-1">Cliente / Mercadoria</label>
+            <input 
+              type="text" 
+              value={formData.clientName || ''} 
+              onChange={(e) => setFormData({...formData, clientName: e.target.value})}
+              className="w-full p-2 border rounded-md text-sm"
+              placeholder="Opcional"
             />
           </div>
 

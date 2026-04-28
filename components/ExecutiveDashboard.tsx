@@ -7,7 +7,8 @@ import {
   Wrench, 
   AlertCircle,
   BarChart3,
-  DollarSign
+  DollarSign,
+  Printer
 } from 'lucide-react';
 import { 
   BarChart, 
@@ -73,8 +74,17 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-500 pb-10">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
         <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Resumo Operacional</h1>
-        <div className="text-xs sm:text-sm text-gray-500 bg-white px-3 py-1.5 rounded-lg border border-gray-100 shadow-sm">
-          Sincronizado: {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+        <div className="flex gap-2 w-full sm:w-auto">
+            <button 
+                onClick={() => window.print()}
+                className="no-print flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-200 shadow-sm hover:bg-gray-50 hover:text-blue-600 transition font-medium text-sm"
+            >
+                <Printer className="w-4 h-4" />
+                Imprimir Relatório
+            </button>
+            <div className="hidden sm:flex text-xs sm:text-sm text-gray-500 bg-white px-3 py-2 rounded-lg border border-gray-100 shadow-sm items-center">
+              Sincronizado: {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+            </div>
         </div>
       </div>
 

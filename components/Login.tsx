@@ -21,7 +21,7 @@ const Login: React.FC<LoginProps> = ({ onLogin, error }) => {
                 <div className="flex flex-col items-center">
                     <TruckIcon className="h-20 w-20 text-blue-600" />
                     <h2 className="mt-6 text-3xl font-bold text-center text-gray-900">
-                        Despesas Caminhões
+                        FrotaPro
                     </h2>
                     <p className="mt-2 text-sm text-center text-gray-600">
                         Acesse o sistema de gerenciamento

@@ -318,7 +318,8 @@ const TrackingMap: React.FC<TrackingMapProps> = ({ trackingData, onCompleteCargo
                                 <div>
                                     <div className="font-bold text-sm">NF: {expense.invoice || 'S/N'}</div>
                                     <div className="text-xs text-gray-500 mt-1">📍 {expense.destination}</div>
-                                    <div className="text-xs text-blue-600 font-bold mt-1">R$ {(expense.freightValue || expense.thirdPartyFreight || 0).toLocaleString()}</div>
+                                    {expense.clientName && <div className="text-xs text-blue-600 font-medium mt-0.5">👤 {expense.clientName}</div>}
+                                    <div className="text-xs text-blue-600 font-bold mt-1">R$ {(expense.freightValue || expense.thirdPartyFreight || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>
                                 </div>
                                 <button 
                                     onClick={() => {

@@ -33,6 +33,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ formType, drivers, onSubmit, 
     freightValue: '',
     licensePlate: '',
     destination: '',
+    clientName: '',
     thirdPartyFreight: '',
     seguro: '',
     invoice: '',
@@ -56,6 +57,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ formType, drivers, onSubmit, 
             freightValue: String(initialData.freightValue),
             licensePlate: initialData.licensePlate,
             destination: initialData.destination,
+            clientName: initialData.clientName || '',
             thirdPartyFreight: String(initialData.thirdPartyFreight),
             seguro: String(initialData.seguro),
             invoice: initialData.invoice,
@@ -87,6 +89,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ formType, drivers, onSubmit, 
       driverId: formData.driverId,
       licensePlate: formData.licensePlate,
       destination: formData.destination,
+      clientName: formData.clientName,
       invoice: formData.invoice,
       freightValue: parseFloat(formData.freightValue) || 0,
       thirdPartyFreight: parseFloat(formData.thirdPartyFreight) || 0,
@@ -122,6 +125,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({ formType, drivers, onSubmit, 
             </div>
             <InputField label="Placa" id="licensePlate" value={formData.licensePlate} onChange={handleChange} required />
             <InputField label="Localização (Origem - Destino)" id="destination" value={formData.destination} onChange={handleChange} required />
+            <InputField label="Cliente / Mercadoria" id="clientName" value={formData.clientName || ''} onChange={handleChange} />
             <InputField label="Nota Fiscal (NF)" id="invoice" value={formData.invoice} onChange={handleChange} />
             <InputField label="Valor do Frete (R$)" id="freightValue" type="number" value={formData.freightValue} onChange={handleChange} required />
             <InputField label="Frete Terceiro (R$)" id="thirdPartyFreight" type="number" value={formData.thirdPartyFreight} onChange={handleChange} />

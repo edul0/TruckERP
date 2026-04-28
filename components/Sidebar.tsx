@@ -37,7 +37,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser, on
     <aside className="h-full w-full bg-white text-gray-800 flex flex-col shadow-2xl lg:shadow-xl border-r border-gray-100">
       <div className="flex items-center justify-center p-6 border-b border-gray-100 bg-white sticky top-0 z-10 transition-shadow">
         <Truck className="h-9 w-9 text-blue-600" />
-        <span className="ml-3 text-lg font-bold text-gray-800 tracking-tight">ERP Logístico</span>
+        <span className="ml-3 text-lg font-bold text-gray-800 tracking-tight">FrotaPro</span>
       </div>
       <nav className="flex-1 overflow-y-auto px-4 py-6 space-y-1.5 custom-scrollbar">
         {accessibleNavItems.map(item => (
@@ -65,7 +65,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser, on
           <LogOut size={20} />
           <span className="ml-4">Sair do Sistema</span>
         </button>
-        <p className="text-[10px] text-gray-400 text-center mt-4 font-medium uppercase tracking-widest">&copy; 2026 ERP Logístico</p>
+        <p className="text-[10px] text-gray-400 text-center mt-4 font-medium uppercase tracking-widest">&copy; 2026 FrotaPro ERP</p>
       </div>
     </aside>
   );
