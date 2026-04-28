@@ -1,0 +1,414 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { Expense, Driver, View, User, Role, Truck, MaintenanceRecord } from './types';
+import Sidebar from './components/Sidebar';
+import { ExecutiveDashboard } from './components/ExecutiveDashboard';
+import { ExpensesList } from './components/ExpensesList';
+import Login from './components/Login';
+import UserManagement from './components/UserManagement';
+import DriverManagement from './components/DriverManagement';
+import AdvancedReports from './components/AdvancedReports';
+import TrackingMap from './components/TrackingMap';
+import { Maintenance } from './components/Maintenance';
+import { 
+  DUMMY_DRIVERS, 
+  DUMMY_EXPENSES, 
+  DUMMY_USERS, 
+  DUMMY_TRACKING,
+  DUMMY_TRUCKS,
+  DUMMY_MAINTENANCE
+} from './constants';
+import { SaveIcon } from './components/icons/SaveIcon';
+import { fetchUserData, saveUserData } from './services/firebaseService';
+
+const ADMIN_VIEWS: View[] = ['user-management', 'fleet'];
+
+const App: React.FC = () => {
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [loginError, setLoginError] = useState<string>('');
+  const [view, setView] = useState<View>('dashboard');
+  
+  // State is now initialized with dummy data to allow login before cloud data is fetched
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>(DUMMY_DRIVERS);
+  const [users, setUsers] = useState<User[]>(DUMMY_USERS);
+  const [trucks, setTrucks] = useState<Truck[]>(DUMMY_TRUCKS);
+  const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>(DUMMY_MAINTENANCE);
+  const [trackingData, setTrackingData] = useState(DUMMY_TRACKING);
+
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  // Simulation Engine: Updates driver positions slightly every 5 seconds to feel "real"
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTrackingData(prev => prev.map(driver => {
+        // Only move if they have speed > 0
+        if (driver.currentLocation.speed === 0) return driver;
+
+        const LatVariation = (Math.random() - 0.5) * 0.002;
+        const LngVariation = (Math.random() - 0.5) * 0.002;
+        
+        const newLocation = {
+          ...driver.currentLocation,
+          lat: driver.currentLocation.lat + LatVariation,
+          lng: driver.currentLocation.lng + LngVariation,
+          timestamp: new Date().toISOString()
+        };
+
+        return {
+          ...driver,
+          lastUpdate: new Date().toISOString(),
+          currentLocation: newLocation,
+          routeHistory: [...driver.routeHistory, newLocation].slice(-50) // Keep last 50 points
+        };
+      }));
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [loadingMessage, setLoadingMessage] = useState<string>('');
+  
+  const [toastMessage, setToastMessage] = useState<string>('');
+  const [toastTimeoutId, setToastTimeoutId] = useState<number | null>(null);
+  
+  // Fetch data from cloud after user logs in
+  useEffect(() => {
+    const loadData = async () => {
+        if (currentUser) {
+            setIsLoading(true);
+            setLoadingMessage('Carregando dados da nuvem...');
+            try {
+                // In a real app, currentUser.id would come from the auth provider
+                const userData = await fetchUserData(currentUser.id); 
+                setExpenses(userData.expenses.length > 0 ? userData.expenses : DUMMY_EXPENSES);
+                setDrivers(userData.drivers.length > 0 ? userData.drivers : DUMMY_DRIVERS);
+                // The cloud might have an updated user list
+                setUsers(userData.users.length > 0 ? userData.users : DUMMY_USERS);
+            } catch (error) {
+                console.error("Failed to fetch data:", error);
+                showToast('Erro ao carregar os dados da nuvem.', 10000);
+            } finally {
+                setIsLoading(false);
+                setLoadingMessage('');
+            }
+        }
+    };
+    loadData();
+  }, [currentUser]);
+
+
+  const showToast = useCallback((message: string, duration: number = 5000) => {
+    if (toastTimeoutId) {
+        window.clearTimeout(toastTimeoutId);
+    }
+    setToastMessage(message);
+    const newTimeoutId = window.setTimeout(() => {
+        setToastMessage('');
+        setToastTimeoutId(null);
+    }, duration);
+    setToastTimeoutId(newTimeoutId);
+  }, [toastTimeoutId]);
+
+  const handleCloseToast = useCallback(() => {
+    if (toastTimeoutId) {
+        window.clearTimeout(toastTimeoutId);
+    }
+    setToastMessage('');
+    setToastTimeoutId(null);
+  }, [toastTimeoutId]);
+
+  const handleSaveData = useCallback(async () => {
+    if (!currentUser) {
+        showToast('Erro: Nenhum usuário logado.', 10000);
+        return;
+    }
+    setIsLoading(true);
+    setLoadingMessage('Salvando alterações na nuvem...');
+    try {
+        await saveUserData(currentUser.id, { expenses, drivers, users });
+        showToast('Dados salvos na nuvem com sucesso!');
+    } catch (error) {
+        console.error("Failed to save data to cloud:", error);
+        showToast('Erro ao salvar os dados na nuvem.', 10000);
+    } finally {
+        setIsLoading(false);
+        setLoadingMessage('');
+    }
+  }, [currentUser, expenses, drivers, users, showToast]);
+
+  const handleSetView = useCallback((newView: View) => {
+    const isAdminView = ADMIN_VIEWS.includes(newView);
+    if (isAdminView && currentUser?.role !== 'admin') {
+      showToast('Acesso restrito a administradores.', 5000);
+      return;
+    }
+    setView(newView);
+  }, [currentUser, showToast]);
+
+  const handleLogin = useCallback(async (username: string, password: string): Promise<void> => {
+    setIsLoading(true);
+    setLoadingMessage('Autenticando...');
+    setLoginError('');
+    try {
+        const authUser = users.find(u => u.username === username && u.password === password);
+
+        if (authUser) {
+          // In a real app, signInWithFirebase would return a user object with a unique ID
+          // await signInWithFirebase(username, password);
+          setCurrentUser(authUser); 
+          setView('motorista-interno');
+        } else {
+            setLoginError('Usuário ou senha inválidos.');
+        }
+    } catch (error) {
+        setLoginError(error instanceof Error ? error.message : 'Ocorreu um erro no login.');
+    } finally {
+        setIsLoading(false);
+        setLoadingMessage('');
+    }
+  }, [users]);
+  
+  const handleLogout = useCallback(() => {
+      // Clear all state on logout
+      setCurrentUser(null);
+      setExpenses([]);
+      setDrivers([]);
+      setUsers(DUMMY_USERS); // Reset to default users on logout
+  }, []);
+
+  const addUser = useCallback((username: string, password: string, role: Role) => {
+      const newUser: User = {
+          id: `u${Date.now()}`,
+          username,
+          password,
+          role
+      };
+      setUsers(prevUsers => [...prevUsers, newUser]);
+  }, []);
+  
+  const updateUser = useCallback((updatedUser: User) => {
+      setUsers(prevUsers => prevUsers.map(user => user.id === updatedUser.id ? updatedUser : user));
+  }, []);
+
+  const deleteUser = useCallback((userId: string) => {
+      setUsers(prevUsers => prevUsers.filter(user => user.id !== userId));
+  }, []);
+
+  const addDriver = useCallback((name: string) => {
+    const newDriver: Driver = {
+      id: `d${Date.now()}`,
+      name,
+    };
+    setDrivers(prev => [newDriver, ...prev]);
+  }, []);
+
+  const deleteDriver = useCallback((driverId: string) => {
+    setDrivers(prevDrivers => prevDrivers.filter(d => d.id !== driverId));
+    setExpenses(prevExpenses => prevExpenses.filter(e => e.driverId !== driverId));
+  }, []);
+
+  const addExpense = useCallback((expense: Omit<Expense, 'id'>) => {
+    const newExpense: Expense = {
+      ...expense,
+      id: `exp-${Date.now()}-${Math.random()}`,
+    };
+    setExpenses(prevExpenses => [newExpense, ...prevExpenses]);
+  }, []);
+  
+  const addExpensesBatch = useCallback((newExpenses: Omit<Expense, 'id'>[]) => {
+    const expensesWithIds: Expense[] = newExpenses.map(exp => ({
+      ...exp,
+      id: `exp-${Date.now()}-${Math.random()}`,
+    }));
+    setExpenses(prev => [...expensesWithIds, ...prev]);
+  }, []);
+
+  const updateExpense = useCallback((updatedExpense: Expense) => {
+    setExpenses(prevExpenses => 
+      prevExpenses.map(expense => 
+        expense.id === updatedExpense.id ? updatedExpense : expense
+      )
+    );
+  }, []);
+
+  const deleteExpense = useCallback((expenseId: string) => {
+    setExpenses(prevExpenses => prevExpenses.filter(e => e.id !== expenseId));
+  }, []);
+  
+  const handleBulkUpdateExpenses = useCallback((updates: Expense[], additions: Omit<Expense, 'id'>[], deletions: string[]) => {
+    setExpenses(prevExpenses => {
+      let newExpenses = [...prevExpenses];
+      if (deletions.length > 0) {
+        const deletionSet = new Set(deletions);
+        newExpenses = newExpenses.filter(exp => !deletionSet.has(exp.id));
+      }
+      if (updates.length > 0) {
+        const updatesMap = new Map(updates.map(u => [u.id, u]));
+        newExpenses = newExpenses.map(exp => updatesMap.get(exp.id) || exp);
+      }
+      if (additions.length > 0) {
+          const newAdditions: Expense[] = additions.map(exp => ({
+              ...exp,
+              id: `exp-${Date.now()}-${Math.random()}`,
+          }));
+          newExpenses = [...newAdditions, ...newExpenses];
+      }
+      return newExpenses;
+    });
+  }, []);
+  
+  const getHeaderTitle = () => {
+      switch(view) {
+          case 'dashboard': return 'Painel Executivo Logístico';
+          case 'motorista-interno': return 'Gestão Frota Interna';
+          case 'motorista-externo': return 'Gestão Frota Terceira';
+          case 'driver-management': return 'Gerenciar Colaboradores';
+          case 'maintenance': return 'Controle de Manutenção';
+          case 'fleet': return 'Gestão de Ativos (Frota)';
+          case 'user-management': return 'Configurações de Acesso';
+          case 'advanced-reports': return 'Business Intelligence';
+          case 'tracking': return 'Monitoramento em Tempo Real';
+          default: return 'Sistema ERP';
+      }
+  }
+
+  const renderView = () => {
+    if (isLoading && !toastMessage) {
+        return (
+            <div className="flex items-center justify-center h-full">
+                <div className="text-center p-10 bg-white rounded-lg shadow-md">
+                    <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-blue-500 mx-auto mb-4"></div>
+                    <h2 className="text-xl font-semibold text-gray-700">{loadingMessage || 'Processando Dados...'}</h2>
+                </div>
+            </div>
+        );
+    }
+
+    switch (view) {
+      case 'dashboard':
+        return <ExecutiveDashboard expenses={expenses} drivers={drivers} trucks={trucks} maintenance={maintenance} />;
+      case 'motorista-interno':
+        return <ExpensesList type="internal" expenses={expenses.filter(e => e.type === 'internal')} drivers={drivers} onAddExpense={addExpense} onUpdateExpense={updateExpense} onDeleteExpense={deleteExpense} onImportExpenses={addExpensesBatch} showToast={showToast} onBulkUpdate={handleBulkUpdateExpenses} />;
+      case 'motorista-externo':
+        return <ExpensesList type="external" expenses={expenses.filter(e => e.type === 'external')} drivers={drivers} onAddExpense={addExpense} onUpdateExpense={updateExpense} onDeleteExpense={deleteExpense} onImportExpenses={addExpensesBatch} showToast={showToast} onBulkUpdate={handleBulkUpdateExpenses} />;
+      case 'maintenance':
+        return <Maintenance maintenance={maintenance} trucks={trucks} onAddMaintenance={(m) => setMaintenance(prev => [{id: `m${Date.now()}`, ...m} as MaintenanceRecord, ...prev])} onUpdateMaintenance={(m) => setMaintenance(prev => prev.map(record => record.id === m.id ? m : record))} onDeleteMaintenance={(id) => setMaintenance(prev => prev.filter(record => record.id !== id))} />;
+      case 'driver-management':
+        return <DriverManagement drivers={drivers} onAddDriver={addDriver} onDeleteDriver={deleteDriver} />;
+      case 'advanced-reports':
+        return <AdvancedReports expenses={expenses} drivers={drivers} />;
+      case 'tracking':
+        return <TrackingMap trackingData={trackingData} />;
+      case 'user-management':
+        if (currentUser?.role === 'admin') return <UserManagement 
+            users={users} 
+            onAddUser={addUser} 
+            onUpdateUser={updateUser}
+            onDeleteUser={deleteUser}
+            currentUser={currentUser}
+        />;
+        break;
+      default:
+        return <ExecutiveDashboard expenses={expenses} drivers={drivers} trucks={trucks} maintenance={maintenance} />;
+    }
+    return <div className="flex items-center justify-center h-full"><div className="text-center p-10 bg-white rounded-lg shadow-md"><h2 className="text-2xl font-bold text-red-600 mb-2">Acesso Negado</h2><p className="text-gray-600">Você não tem permissão para visualizar esta página.</p></div></div>;
+  };
+
+  if (!currentUser) {
+      return <Login onLogin={handleLogin} error={loginError} />;
+  }
+  
+  const viewsWithSaveButton: View[] = [
+      'motorista-interno',
+      'motorista-externo',
+      'driver-management',
+      'user-management',
+      'tracking'
+  ];
+
+  return (
+    <div className="flex h-screen bg-gray-50 overflow-hidden font-sans">
+      {/* Mobile Backdrop */}
+      {isMobileMenuOpen && (
+        <div 
+          className="fixed inset-0 bg-black/40 z-40 lg:hidden backdrop-blur-sm transition-opacity duration-300"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
+
+      {/* Sidebar - Desktop always visible, Mobile is a drawer */}
+      <div className={`
+        fixed inset-y-0 left-0 z-50 transform lg:relative lg:translate-x-0 transition-transform duration-300 ease-in-out
+        ${isMobileMenuOpen ? 'translate-x-0 w-72' : '-translate-x-full lg:w-64'}
+      `}>
+        <Sidebar 
+          currentView={view} 
+          setView={(v) => { handleSetView(v); setIsMobileMenuOpen(false); }} 
+          currentUser={currentUser} 
+          onLogout={handleLogout} 
+        />
+      </div>
+      
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <header className="bg-white border-b border-gray-200 px-4 md:px-6 py-3 md:py-4 flex items-center justify-between sticky top-0 z-30 shadow-sm">
+          <div className="flex items-center gap-3">
+            <button 
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="p-2 -ml-2 text-gray-500 hover:bg-gray-100 rounded-lg lg:hidden transition-colors"
+              aria-label="Abrir menu"
+            >
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
+            </button>
+            <h1 className="text-lg md:text-xl font-bold text-gray-800 truncate leading-tight">
+              {getHeaderTitle()}
+            </h1>
+          </div>
+          
+          <div className="flex items-center gap-2 md:gap-4">
+            {viewsWithSaveButton.includes(view) && (
+              <button
+                onClick={handleSaveData}
+                className="hidden sm:flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-bold rounded-lg shadow-sm hover:bg-blue-700 transition"
+              >
+                <SaveIcon className="h-4 w-4 mr-2" />
+                Salvar
+              </button>
+            )}
+            <div className="flex items-center gap-2 pl-2 border-l border-gray-100">
+               <div className="hidden md:flex flex-col items-end">
+                  <span className="text-sm font-bold text-gray-800 leading-none">{currentUser.username}</span>
+                  <span className="text-xs text-gray-400 font-medium">{currentUser.role === 'admin' ? 'Administrador' : 'Operador'}</span>
+               </div>
+               <div className="h-8 w-8 md:h-10 md:w-10 bg-blue-100 border border-blue-200 rounded-full flex items-center justify-center text-blue-600 font-bold text-sm md:text-base">
+                 {currentUser.username.charAt(0)}
+               </div>
+            </div>
+          </div>
+        </header>
+        
+        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 bg-gray-50 relative custom-scrollbar">
+          <div className="max-w-[1600px] mx-auto">
+            {renderView()}
+          </div>
+          
+          {toastMessage && (
+             <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50">
+               <div className="bg-gray-900 text-white px-6 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+                 <div className="p-1 bg-green-500 rounded-full">
+                    <svg className="h-4 w-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>
+                 </div>
+                 <p className="text-sm font-semibold">{toastMessage}</p>
+                 <button onClick={handleCloseToast} className="ml-2 text-gray-400 hover:text-white transition-colors">
+                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                 </button>
+               </div>
+             </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};
+
+export default App;
