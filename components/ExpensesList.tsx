@@ -36,6 +36,8 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
   const [filterDriver, setFilterDriver] = useState('all');
   const [filterYear, setFilterYear] = useState('all');
   const [filterMonth, setFilterMonth] = useState('all');
+  const [filterPlate, setFilterPlate] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -44,6 +46,11 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
   const [danfeExpense, setDanfeExpense] = useState<Expense | null>(null);
 
   const driverMap = useMemo(() => new Map(drivers.map(d => [d.id, d.name])), [drivers]);
+
+  const uniquePlates = useMemo(() => {
+    const plates = expenses.map(exp => exp.licensePlate).filter(Boolean);
+    return Array.from(new Set(plates)).sort();
+  }, [expenses]);
 
   const filteredExpenses = useMemo(() => {
     return expenses.filter(exp => {
@@ -54,10 +61,90 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
       const matchDriver = filterDriver === 'all' || exp.driverId === filterDriver;
       const matchYear = filterYear === 'all' || year === parseInt(filterYear);
       const matchMonth = filterMonth === 'all' || month === parseInt(filterMonth);
+      const matchPlate = filterPlate === 'all' || exp.licensePlate.toLowerCase() === filterPlate.toLowerCase();
       
-      return matchDriver && matchYear && matchMonth;
+      const driverName = driverMap.get(exp.driverId) || '';
+      const query = searchQuery.toLowerCase().trim();
+      const matchSearch = !query || 
+        exp.licensePlate.toLowerCase().includes(query) || 
+        (exp.invoice || '').toLowerCase().includes(query) || 
+        (exp.clientName || '').toLowerCase().includes(query) ||
+        (exp.destination || '').toLowerCase().includes(query) ||
+        driverName.toLowerCase().includes(query);
+      
+      return matchDriver && matchYear && matchMonth && matchPlate && matchSearch;
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [expenses, filterDriver, filterYear, filterMonth]);
+  }, [expenses, filterDriver, filterYear, filterMonth, filterPlate, searchQuery, driverMap]);
+
+  const exportToCSV = () => {
+    if (filteredExpenses.length === 0) {
+      showToast('Nenhum registro encontrado para exportar.');
+      return;
+    }
+
+    const headers = [
+      'Data',
+      'Motorista',
+      'Placa',
+      'Localizacao (Origem - Destino)',
+      'Cliente_Mercadoria',
+      'Valor_Frete',
+      'Abastecimento',
+      'Despesas_Motorista',
+      'Pedagio',
+      'NF',
+      'Frete_Terceiro',
+      'Seguro',
+      'Carga_Descarga',
+      'Multas',
+      'Outros',
+      'Total_Custos',
+      'Resultado_Liquido',
+      'Tipo'
+    ];
+
+    const csvRows = [headers.join(';')];
+
+    filteredExpenses.forEach(exp => {
+      const driverName = driverMap.get(exp.driverId) || 'EX-FROTA';
+      const costs = exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
+                    (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0);
+      const net = exp.freightValue - costs;
+      
+      const row = [
+        new Date(exp.date).toLocaleDateString('pt-BR', {timeZone: 'UTC'}),
+        `"${driverName.replace(/"/g, '""')}"`,
+        `"${exp.licensePlate.replace(/"/g, '""')}"`,
+        `"${exp.destination.replace(/"/g, '""')}"`,
+        `"${(exp.clientName || '').replace(/"/g, '""')}"`,
+        exp.freightValue,
+        exp.fueling,
+        exp.driverExpenses,
+        exp.toll,
+        `"${(exp.invoice || '').replace(/"/g, '""')}"`,
+        exp.thirdPartyFreight,
+        exp.seguro,
+        exp.loadingUnloading || 0,
+        exp.fines || 0,
+        exp.others || 0,
+        costs,
+        net,
+        exp.type === 'internal' ? 'Frota Própria' : 'Terceiro'
+      ];
+      csvRows.push(row.join(';'));
+    });
+
+    const csvContent = "\uFEFF" + csvRows.join('\n'); // Add BOM for Excel UTF-8 support
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `despesas_viagens_${type}_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast('Exportado com sucesso para CSV!');
+  };
 
   const stats = useMemo(() => {
     const revenue = filteredExpenses.reduce((sum, exp) => sum + exp.freightValue, 0);
@@ -92,6 +179,12 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
           </h2>
           <div className="flex items-center gap-2 flex-wrap">
              <button 
+              onClick={exportToCSV}
+              className="flex items-center px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg shadow-md hover:bg-emerald-700 transition cursor-pointer"
+            >
+              <Download size={18} className="mr-2" /> Exportar CSV
+            </button>
+             <button 
               onClick={() => setIsImportModalOpen(true)}
               className="flex items-center px-4 py-2 bg-gray-100 text-gray-700 font-bold rounded-lg hover:bg-gray-200 transition"
             >
@@ -115,8 +208,19 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
               onChange={e => setFilterDriver(e.target.value)}
               className="w-full p-2 border rounded bg-white text-sm"
             >
-              <option value="all">Todos</option>
+              <option value="all">Todos os Motoristas</option>
               {drivers.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-400 uppercase mb-1">Placa do Veículo</label>
+            <select 
+              value={filterPlate} 
+              onChange={e => setFilterPlate(e.target.value)}
+              className="w-full p-2 border rounded bg-white text-sm"
+            >
+              <option value="all">Todas as Placas</option>
+              {uniquePlates.map(plate => <option key={plate} value={plate}>{plate}</option>)}
             </select>
           </div>
           <div>
@@ -126,7 +230,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
               onChange={e => setFilterMonth(e.target.value)}
               className="w-full p-2 border rounded bg-white text-sm"
             >
-              <option value="all">Todos</option>
+              <option value="all">Todos os Meses</option>
               {Array.from({length: 12}).map((_, i) => (
                 <option key={i+1} value={i+1}>{new Date(0, i).toLocaleString('pt-BR', {month: 'long'})}</option>
               ))}
@@ -135,7 +239,13 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
           <div className="flex items-end">
              <div className="flex w-full items-center px-3 py-2 border rounded bg-white gap-2">
                 <Search size={16} className="text-gray-400" />
-                <input type="text" placeholder="Pesquisar NF ou Placa..." className="text-sm outline-none w-full" />
+                <input 
+                  type="text" 
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Pesquisar NF, Placa, Cliente..." 
+                  className="text-sm outline-none w-full" 
+                />
              </div>
           </div>
         </div>
