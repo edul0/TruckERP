@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, User } from '../types';
+import { View, User, Role } from '../types';
 import { 
   LayoutDashboard, 
   Truck, 
@@ -9,7 +9,9 @@ import {
   Settings, 
   LogOut, 
   Wrench,
-  Boxes
+  Boxes,
+  Smartphone,
+  DollarSign
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -20,18 +22,19 @@ interface SidebarProps {
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, currentUser, onLogout }) => {
-  const navItems: { view: View; label: string; icon: React.ReactNode; adminOnly: boolean }[] = [
-    { view: 'dashboard', label: 'Painel Executivo', icon: <LayoutDashboard size={20} />, adminOnly: false },
-    { view: 'motorista-interno', label: 'Frota Interna', icon: <Truck size={20} />, adminOnly: false },
-    { view: 'motorista-externo', label: 'Frota Terceira', icon: <Truck size={20} />, adminOnly: false },
-    { view: 'tracking', label: 'Rastreamento GPS', icon: <MapPin size={20} />, adminOnly: false },
-    { view: 'maintenance', label: 'Manutenção', icon: <Wrench size={20} />, adminOnly: false },
-    { view: 'driver-management', label: 'Motoristas', icon: <Users size={20} />, adminOnly: false },
-    { view: 'advanced-reports', label: 'Inteligência (B.I)', icon: <BarChart3 size={20} />, adminOnly: false },
-    { view: 'user-management', label: 'Configurações', icon: <Settings size={20} />, adminOnly: true },
+  const navItems: { view: View; label: string; icon: React.ReactNode; roles: Role[] }[] = [
+    { view: 'dashboard', label: 'Painel Executivo', icon: <LayoutDashboard size={20} />, roles: ['admin', 'user', 'finance', 'viewer'] },
+    { view: 'dre', label: 'Fluxo de Caixa (DRE)', icon: <DollarSign size={20} />, roles: ['admin', 'finance'] },
+    { view: 'motorista-interno', label: 'Frota Interna', icon: <Truck size={20} />, roles: ['admin', 'user', 'finance', 'viewer'] },
+    { view: 'motorista-externo', label: 'Frota Terceira', icon: <Truck size={20} />, roles: ['admin', 'user', 'finance', 'viewer'] },
+    { view: 'tracking', label: 'Rastreamento GPS', icon: <MapPin size={20} />, roles: ['admin', 'finance', 'viewer'] },
+    { view: 'maintenance', label: 'Manutenção', icon: <Wrench size={20} />, roles: ['admin', 'user', 'mechanic', 'finance'] },
+    { view: 'driver-management', label: 'Motoristas', icon: <Users size={20} />, roles: ['admin', 'user', 'finance', 'viewer'] },
+    { view: 'advanced-reports', label: 'Inteligência (B.I)', icon: <BarChart3 size={20} />, roles: ['admin', 'user', 'finance', 'viewer'] },
+    { view: 'user-management', label: 'Configurações', icon: <Settings size={20} />, roles: ['admin'] },
   ];
   
-  const accessibleNavItems = navItems.filter(item => !item.adminOnly || currentUser.role === 'admin');
+  const accessibleNavItems = navItems.filter(item => item.roles.includes(currentUser.role));
 
   return (
     <aside className="h-full w-full bg-white text-gray-800 flex flex-col shadow-2xl lg:shadow-xl border-r border-gray-100">

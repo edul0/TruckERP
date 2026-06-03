@@ -41,9 +41,9 @@ const MaintenanceAnalysis: React.FC = () => {
             const base64Image = await fileToBase64(image);
             const analysisResult = await analyzeImage(prompt, base64Image, image.type);
             setResult(analysisResult);
-        } catch (error) {
+        } catch (error: any) {
             console.error(error);
-            setResult('Falha ao analisar a imagem.');
+            setResult(error.message || 'Falha ao analisar a imagem.');
         } finally {
             setIsLoading(false);
         }

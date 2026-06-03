@@ -9,6 +9,8 @@ import DriverManagement from './components/DriverManagement';
 import AdvancedReports from './components/AdvancedReports';
 import TrackingMap from './components/TrackingMap';
 import { Maintenance } from './components/Maintenance';
+import { DRE } from './components/DRE';
+import { APIProvider } from '@vis.gl/react-google-maps';
 import { 
   DUMMY_DRIVERS, 
   DUMMY_EXPENSES, 
@@ -24,19 +26,73 @@ const ADMIN_VIEWS: View[] = ['user-management', 'fleet'];
 
 import { ErrorBoundary } from './ErrorBoundary';
 
+const API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
+
 const App: React.FC = () => {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    try {
+      const saved = localStorage.getItem('frotapro_logged_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [loginError, setLoginError] = useState<string>('');
-  const [view, setView] = useState<View>('dashboard');
+  const [view, setView] = useState<View>(() => {
+    try {
+      const saved = localStorage.getItem('frotapro_current_view');
+      return (saved as View) || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
   
   // State is now initialized with dummy data to allow login before cloud data is fetched
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>(DUMMY_DRIVERS);
-  const [users, setUsers] = useState<User[]>(DUMMY_USERS);
+  const [users, setUsers] = useState<User[]>(() => {
+    try {
+      const saved = localStorage.getItem('frotapro_users');
+      return saved ? JSON.parse(saved) : DUMMY_USERS;
+    } catch {
+      return DUMMY_USERS;
+    }
+  });
   const [trucks, setTrucks] = useState<Truck[]>(DUMMY_TRUCKS);
   const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>(DUMMY_MAINTENANCE);
   const [trackingData, setTrackingData] = useState(DUMMY_TRACKING);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Sync user state changes to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('frotapro_users', JSON.stringify(users));
+    } catch (e) {
+      console.error(e);
+    }
+  }, [users]);
+
+  // Sync current user session
+  useEffect(() => {
+    try {
+      if (currentUser) {
+        localStorage.setItem('frotapro_logged_user', JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem('frotapro_logged_user');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }, [currentUser]);
+
+  // Sync current active view
+  useEffect(() => {
+    try {
+      localStorage.setItem('frotapro_current_view', view);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [view]);
 
   const handleProfilePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -98,7 +154,7 @@ const App: React.FC = () => {
             setLoadingMessage('Carregando dados da nuvem...');
             try {
                 // In a real app, currentUser.id would come from the auth provider
-                const userData = await fetchUserData(currentUser.id); 
+                const userData = await fetchUserData(); 
                 setExpenses(userData.expenses.length > 0 ? userData.expenses : DUMMY_EXPENSES);
                 setDrivers(userData.drivers.length > 0 ? userData.drivers : DUMMY_DRIVERS);
                 // The cloud might have an updated user list
@@ -144,7 +200,7 @@ const App: React.FC = () => {
     setIsLoading(true);
     setLoadingMessage('Salvando alterações na nuvem...');
     try {
-        await saveUserData(currentUser.id, { expenses, drivers, users });
+        await saveUserData({ expenses, drivers, users });
         showToast('Dados salvos na nuvem com sucesso!');
     } catch (error) {
         console.error("Failed to save data to cloud:", error);
@@ -166,18 +222,33 @@ const App: React.FC = () => {
 
   const handleLogin = useCallback(async (username: string, password: string): Promise<void> => {
     setIsLoading(true);
-    setLoadingMessage('Autenticando...');
+    setLoadingMessage('Acessando base de dados...');
     setLoginError('');
     try {
-        const authUser = users.find(u => u.username === username && u.password === password);
+        const data = await fetchUserData();
+        
+        const currentUserList = data.users && data.users.length > 0 ? data.users : users;
+
+        const cleanUsername = username.trim().toLowerCase();
+        const cleanPassword = password.trim();
+        const authUser = currentUserList.find(u => 
+          u.username.trim().toLowerCase() === cleanUsername && 
+          u.password.trim() === cleanPassword
+        );
 
         if (authUser) {
-          // In a real app, signInWithFirebase would return a user object with a unique ID
-          // await signInWithFirebase(username, password);
           setCurrentUser(authUser); 
-          setView('motorista-interno');
+          setExpenses(data.expenses || []);
+          setDrivers(data.drivers || []);
+          setUsers(currentUserList);
+
+          let initialView: View = 'dashboard';
+          if (authUser.role === 'mechanic') initialView = 'maintenance';
+          if (authUser.role === 'user') initialView = 'motorista-interno';
+
+          setView(initialView);
         } else {
-            setLoginError('Usuário ou senha inválidos.');
+            setLoginError('Usuário ou senha inválidos. Verifique espaços adicionais e letras maiúsculas.');
         }
     } catch (error) {
         setLoginError(error instanceof Error ? error.message : 'Ocorreu um erro no login.');
@@ -188,11 +259,9 @@ const App: React.FC = () => {
   }, [users]);
   
   const handleLogout = useCallback(() => {
-      // Clear all state on logout
       setCurrentUser(null);
       setExpenses([]);
       setDrivers([]);
-      setUsers(DUMMY_USERS); // Reset to default users on logout
   }, []);
 
   const addUser = useCallback((username: string, password: string, role: Role) => {
@@ -356,10 +425,12 @@ const App: React.FC = () => {
     switch (view) {
       case 'dashboard':
         return <ExecutiveDashboard expenses={expenses} drivers={drivers} trucks={trucks} maintenance={maintenance} />;
+      case 'dre':
+        return <DRE expenses={expenses} />;
       case 'motorista-interno':
-        return <ExpensesList type="internal" expenses={expenses.filter(e => e.type === 'internal')} drivers={drivers} onAddExpense={addExpense} onUpdateExpense={updateExpense} onDeleteExpense={deleteExpense} onImportExpenses={addExpensesBatch} showToast={showToast} onBulkUpdate={handleBulkUpdateExpenses} />;
+        return <ExpensesList type="internal" isAdmin={currentUser?.role === 'admin'} expenses={expenses.filter(e => e.type === 'internal')} drivers={drivers} onAddExpense={addExpense} onUpdateExpense={updateExpense} onDeleteExpense={deleteExpense} onImportExpenses={addExpensesBatch} showToast={showToast} onBulkUpdate={handleBulkUpdateExpenses} />;
       case 'motorista-externo':
-        return <ExpensesList type="external" expenses={expenses.filter(e => e.type === 'external')} drivers={drivers} onAddExpense={addExpense} onUpdateExpense={updateExpense} onDeleteExpense={deleteExpense} onImportExpenses={addExpensesBatch} showToast={showToast} onBulkUpdate={handleBulkUpdateExpenses} />;
+        return <ExpensesList type="external" isAdmin={currentUser?.role === 'admin'} expenses={expenses.filter(e => e.type === 'external')} drivers={drivers} onAddExpense={addExpense} onUpdateExpense={updateExpense} onDeleteExpense={deleteExpense} onImportExpenses={addExpensesBatch} showToast={showToast} onBulkUpdate={handleBulkUpdateExpenses} />;
       case 'maintenance':
         return <Maintenance maintenance={maintenance} trucks={trucks} onAddMaintenance={(m) => setMaintenance(prev => [{id: `m${Date.now()}`, ...m} as MaintenanceRecord, ...prev])} onUpdateMaintenance={(m) => setMaintenance(prev => prev.map(record => record.id === m.id ? m : record))} onDeleteMaintenance={(id) => setMaintenance(prev => prev.filter(record => record.id !== id))} />;
       case 'driver-management':
@@ -401,6 +472,7 @@ const App: React.FC = () => {
   ];
 
   return (
+    <APIProvider apiKey={API_KEY} version="weekly">
     <div className="flex h-screen bg-gray-50 overflow-hidden font-sans">
       {/* Mobile Backdrop */}
       {isMobileMenuOpen && (
@@ -501,6 +573,7 @@ const App: React.FC = () => {
         </main>
       </div>
     </div>
+    </APIProvider>
   );
 };
 

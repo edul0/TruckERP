@@ -11,17 +11,21 @@ import {
   FileText,
   Search,
   Filter,
-  ArrowUpDown
+  ArrowUpDown,
+  Printer
 } from 'lucide-react';
 import { ExpensesModal } from './ExpensesModal';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ImportModal } from './ImportModal';
 import { DanfeModal } from './DanfeModal';
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 
 interface ExpensesListProps {
   expenses: Expense[];
   drivers: Driver[];
   type: 'internal' | 'external';
+  isAdmin?: boolean;
   onAddExpense: (expense: Omit<Expense, 'id'>) => void;
   onUpdateExpense: (expense: Expense) => void;
   onDeleteExpense: (expenseId: string) => void;
@@ -31,7 +35,7 @@ interface ExpensesListProps {
 }
 
 export const ExpensesList: React.FC<ExpensesListProps> = ({ 
-  expenses, drivers, type, onAddExpense, onUpdateExpense, onDeleteExpense, onImportExpenses, showToast, onBulkUpdate 
+  expenses, drivers, type, isAdmin, onAddExpense, onUpdateExpense, onDeleteExpense, onImportExpenses, showToast, onBulkUpdate 
 }) => {
   const [filterDriver, setFilterDriver] = useState('all');
   const [filterYear, setFilterYear] = useState('all');
@@ -44,6 +48,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [toDelete, setToDelete] = useState<Expense | null>(null);
   const [danfeExpense, setDanfeExpense] = useState<Expense | null>(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   const driverMap = useMemo(() => new Map(drivers.map(d => [d.id, d.name])), [drivers]);
 
@@ -146,6 +151,66 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
     showToast('Exportado com sucesso para CSV!');
   };
 
+  const handleExportPdf = async () => {
+    setIsGeneratingPdf(true);
+    const input = document.getElementById('printableArea');
+
+    if (!input) {
+      setIsGeneratingPdf(false);
+      showToast('Erro: Elemento de impressão não encontrado.');
+      return;
+    }
+
+    try {
+      showToast('Preparando PDF...');
+      const canvas = await html2canvas(input, {
+        scale: 2,
+        useCORS: true,
+        onclone: (document) => {
+          const clonedElement = document.getElementById('printableArea');
+          if (clonedElement) {
+            clonedElement.style.display = 'block';
+            clonedElement.style.position = 'relative';
+            clonedElement.style.left = '0';
+          }
+        }
+      });
+
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+
+      const canvasWidth = canvas.width;
+      const canvasHeight = canvas.height;
+      
+      const ratio = canvasWidth / pdfWidth;
+      const imgHeight = canvasHeight / ratio;
+      let heightLeft = imgHeight;
+      let position = 15;
+
+      pdf.addImage(imgData, 'PNG', 10, position, pdfWidth - 20, imgHeight);
+      heightLeft -= (pdfHeight - 15);
+
+      while (heightLeft > 0) {
+        position = heightLeft - imgHeight - 15;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', 10, position, pdfWidth - 20, imgHeight);
+        heightLeft -= (pdfHeight - 15);
+      }
+      
+      const typeStr = type === 'internal' ? 'propria' : 'terceiro';
+      const filename = `relatorio_fretes_${typeStr}_${new Date().toISOString().split('T')[0]}.pdf`;
+      pdf.save(filename);
+      showToast('Exportado com sucesso para PDF!');
+    } catch (error) {
+      console.error("Erro ao gerar PDF:", error);
+      showToast('Erro ao gerar PDF do relatório.');
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
   const stats = useMemo(() => {
     const revenue = filteredExpenses.reduce((sum, exp) => sum + exp.freightValue, 0);
     const costs = filteredExpenses.reduce((sum, exp) => 
@@ -183,6 +248,13 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
               className="flex items-center px-4 py-2 bg-emerald-600 text-white font-bold rounded-lg shadow-md hover:bg-emerald-700 transition cursor-pointer"
             >
               <Download size={18} className="mr-2" /> Exportar CSV
+            </button>
+             <button 
+              onClick={handleExportPdf}
+              disabled={isGeneratingPdf}
+              className="flex items-center px-4 py-2 bg-red-600 text-white font-bold rounded-lg shadow-md hover:bg-red-700 transition cursor-pointer disabled:opacity-50"
+            >
+              <Printer size={18} className="mr-2" /> {isGeneratingPdf ? 'Gerando PDF...' : 'Exportar PDF'}
             </button>
              <button 
               onClick={() => setIsImportModalOpen(true)}
@@ -285,6 +357,20 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                     </td>
                     <td className="p-3">
                       <div className="flex items-center gap-2 md:opacity-0 group-hover:opacity-100 transition-opacity">
+                        {exp.receiptImage && (
+                          <button 
+                            onClick={() => {
+                               const win = window.open();
+                               if (win) {
+                                 win.document.write(`<iframe src="${exp.receiptImage}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                               }
+                            }}
+                            title="Ver Comprovante"
+                            className="p-1.5 text-gray-400 hover:text-purple-600 hover:bg-purple-50 rounded-lg transition"
+                          >
+                            <FileText size={16} />
+                          </button>
+                        )}
                         <button 
                           onClick={() => setDanfeExpense(exp)}
                           title="Gerar DANFE/CTe"
@@ -358,6 +444,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
         <ExpensesModal 
           isOpen={isModalOpen}
           type={type}
+          isAdmin={isAdmin}
           drivers={drivers}
           expense={editingExpense}
           onClose={() => setIsModalOpen(false)}
@@ -394,6 +481,87 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
           onClose={() => setDanfeExpense(null)}
         />
       )}
+
+      {/* Printable Area for PDF Generation */}
+      <div id="printableArea" className="print-only absolute -left-full top-0 w-[800px] bg-white p-8 text-black">
+        <div className="print-header mb-8 text-center">
+          <h1 className="text-3xl font-bold">FROTAPRO - Gestão de Frota</h1>
+          <h2 className="text-xl text-gray-600 mt-2">
+            Controle de Viagens e Custos ({type === 'internal' ? 'Frota Própria' : 'Frota Terceira'})
+          </h2>
+          <p className="text-sm text-gray-500 mt-1">Gerado em: {new Date().toLocaleDateString('pt-BR')}</p>
+        </div>
+        
+        <div className="grid grid-cols-2 gap-4 mb-6 print-summary">
+          <div className="p-4 bg-gray-100 rounded-lg">
+            <p className="text-sm text-gray-600">Período Selecionado</p>
+            <p className="font-semibold text-gray-800">
+              {filterMonth === 'all' ? 'Todos os Meses' : new Date(0, parseInt(filterMonth) - 1).toLocaleString('pt-BR', {month: 'long'})} - {filterYear === 'all' ? 'Todos os Anos' : filterYear}
+            </p>
+          </div>
+          <div className="p-4 bg-gray-100 rounded-lg">
+            <p className="text-sm text-gray-600">Filtros Aplicados</p>
+            <p className="font-semibold text-gray-800 text-sm">
+              Placa: {filterPlate === 'all' ? 'Todas' : filterPlate} | Motorista: {filterDriver === 'all' ? 'Todos' : driverMap.get(filterDriver) || 'Todos'}
+            </p>
+          </div>
+          <div className="p-4 bg-gray-100 rounded-lg">
+            <p className="text-sm text-gray-600">Receita Total</p>
+            <p className="text-lg font-bold text-emerald-700">{stats.revenue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+          </div>
+          <div className="p-4 bg-gray-100 rounded-lg">
+            <p className="text-sm text-gray-600">Custos Totais</p>
+            <p className="text-lg font-bold text-red-600">{stats.costs.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+          </div>
+          <div className="p-4 bg-green-50 rounded-lg col-span-2">
+            <p className="text-sm text-green-800">Margem Operacional Líquida</p>
+            <p className="text-xl font-bold text-green-800">{stats.net.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+          </div>
+        </div>
+
+        <div className="mb-8">
+          <h3 className="text-2xl font-semibold mb-3 print-section-title">Detalhamento das Viagens</h3>
+          <table className="print-table">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Motorista</th>
+                <th>Placa</th>
+                <th>Localização</th>
+                <th>Cliente / Mercadoria</th>
+                <th style={{ textAlign: 'right' }}>Receita (R$)</th>
+                <th style={{ textAlign: 'right' }}>Custos (R$)</th>
+                <th style={{ textAlign: 'right' }}>Líquido (R$)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredExpenses.map(exp => {
+                const costs = exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
+                              (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0);
+                const net = exp.freightValue - costs;
+                return (
+                  <tr key={exp.id}>
+                    <td>{new Date(exp.date).toLocaleDateString('pt-BR', {timeZone: 'UTC'})}</td>
+                    <td className="font-semibold">{driverMap.get(exp.driverId) || 'EX-FROTA'}</td>
+                    <td>{exp.licensePlate}</td>
+                    <td>{exp.destination}</td>
+                    <td>{exp.clientName || '-'}</td>
+                    <td className="currency">{exp.freightValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="currency">{costs.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className={`currency font-bold ${net < 0 ? 'text-red-700' : 'text-blue-700'}`}>
+                      {net.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        
+        <div className="print-footer border-t pt-4 text-center text-xs text-gray-500">
+          <p>© 2026 FrotaPro - Soluções em Gestão de Logística.</p>
+        </div>
+      </div>
     </div>
   );
 };

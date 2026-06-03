@@ -1,0 +1,105 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(accountId) {
+      return isSignedIn() && request.auth.uid == accountId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['date', 'driverId', 'freightValue', 'licensePlate', 'destination', 'type']) &&
+             data.date is string &&
+             data.driverId is string &&
+             data.freightValue is number &&
+             data.licensePlate is string &&
+             data.destination is string &&
+             data.type is string &&
+             (data.type == 'internal' || data.type == 'external');
+    }
+
+    function isValidDriver(data) {
+      return data.keys().hasAll(['name']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 128;
+    }
+
+    function isValidUserRecord(data) {
+      return data.keys().hasAll(['username', 'role']) &&
+             data.username is string && data.username.size() > 0 && data.username.size() <= 128 &&
+             data.role is string &&
+             (data.role == 'admin' || data.role == 'user');
+    }
+
+    // Match ERP Accounts
+    match /erp_accounts/{accountId} {
+      // Allow read/write to the account document and subcollections broadly for this prototype
+      allow read, write: if true;
+      
+      // Expenses
+      match /expenses/{expenseId} {
+        allow read: if isOwner(accountId);
+        
+        allow create: if isOwner(accountId) && 
+                         isValidId(expenseId) && 
+                         isValidExpense(incoming());
+                         
+        allow update: if isOwner(accountId) && 
+                         isValidId(expenseId) && 
+                         isValidExpense(incoming());
+                         
+        allow delete: if isOwner(accountId) && isValidId(expenseId);
+      }
+
+      // Drivers
+      match /drivers/{driverId} {
+        allow read: if isOwner(accountId);
+        
+        allow create: if isOwner(accountId) && 
+                         isValidId(driverId) && 
+                         isValidDriver(incoming());
+                         
+        allow update: if isOwner(accountId) && 
+                         isValidId(driverId) && 
+                         isValidDriver(incoming());
+                         
+        allow delete: if isOwner(accountId) && isValidId(driverId);
+      }
+
+      // Users
+      match /users/{userId} {
+        allow read: if isOwner(accountId);
+        
+        allow create: if isOwner(accountId) && 
+                         isValidId(userId) && 
+                         isValidUserRecord(incoming());
+                         
+        allow update: if isOwner(accountId) && 
+                         isValidId(userId) && 
+                         isValidUserRecord(incoming());
+                         
+        allow delete: if isOwner(accountId) && isValidId(userId);
+      }
+    }
+  }
+}

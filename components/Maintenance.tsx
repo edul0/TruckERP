@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { MaintenanceRecord, Truck } from '../types';
-import { Wrench, Calendar, DollarSign, PenTool, CheckCircle, Clock, Pencil, Trash2 } from 'lucide-react';
+import { Wrench, Calendar, DollarSign, PenTool, CheckCircle, Clock, Pencil, Trash2, Filter, Download } from 'lucide-react';
 
 interface MaintenanceProps {
   maintenance: MaintenanceRecord[];
@@ -22,6 +22,10 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
     odometer: '',
     status: 'pending' as any
   });
+
+  const [filterTruck, setFilterTruck] = useState('all');
+  const [filterType, setFilterType] = useState('all');
+  const [filterYear, setFilterYear] = useState('all');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,28 +96,110 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
     }
   };
 
+  const tipoTranslations: Record<string, string> = {
+    preventive: 'Preventiva',
+    corrective: 'Corretiva',
+    tire: 'Pneus',
+    oil: 'Troca de Óleo'
+  };
+
+  const years = useMemo(() => {
+    const y = new Set(maintenance.map(m => new Date(m.date).getFullYear().toString()));
+    return Array.from(y).sort((a, b) => b.localeCompare(a));
+  }, [maintenance]);
+
+  const filteredMaintenance = useMemo(() => {
+    return maintenance.filter(m => {
+      const matchTruck = filterTruck === 'all' || m.truckId === filterTruck;
+      const matchType = filterType === 'all' || m.type === filterType;
+      const matchYear = filterYear === 'all' || new Date(m.date).getFullYear().toString() === filterYear;
+      return matchTruck && matchType && matchYear;
+    });
+  }, [maintenance, filterTruck, filterType, filterYear]);
+
+  const exportToExcel = () => {
+    const data = filteredMaintenance.map(m => {
+      const truck = trucks.find(t => t.id === m.truckId);
+      
+      const tipoTraduzido = tipoTranslations[m.type] || m.type;
+
+      const statusTraduzido = {
+        'pending': 'Pendente',
+        'in-progress': 'Em Andamento',
+        'completed': 'Concluído'
+      }[m.status] || m.status;
+
+      return {
+        'Equipamento': truck ? `${truck.plate} - ${truck.model}` : 'Desconhecido',
+        'Data': new Date(m.date).toLocaleDateString('pt-BR'),
+        'Tipo': tipoTraduzido,
+        'Descrição': m.description,
+        'Custo': m.cost.toString(),
+        'Hodômetro (km)': m.odometer.toString(),
+        'Status': statusTraduzido
+      };
+    });
+
+    if (data.length === 0) return;
+
+    // Build CSV
+    const headers = Object.keys(data[0]);
+    const csvContent = [
+      headers.join(';'), // Use semicolon for Excel compatibility in Brazil
+      ...data.map(row => 
+        headers.map(header => {
+          const val = (row as any)[header] || '';
+          // Escape quotes and wrap in quotes to handle commas/semicolons in values
+          return `"${String(val).replace(/"/g, '""')}"`;
+        }).join(';')
+      )
+    ].join('\n');
+
+    // Create a Blob and trigger download
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'manutencao.csv');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold text-gray-800">Manutenção de Frota</h2>
-        <button 
-          onClick={() => {
-            if (showForm) {
-              setShowForm(false);
-              setEditingId(null);
-            } else {
-              setShowForm(true);
-            }
-          }}
-          className="px-4 py-2 bg-blue-600 text-white font-bold rounded-lg shadow-md hover:bg-blue-700 transition"
-        >
-          {showForm ? 'Cancelar' : 'Nova Ordem de Serviço'}
-        </button>
+        <div className="flex gap-2">
+          <button 
+            onClick={exportToExcel}
+            className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white font-bold rounded-lg shadow-md hover:bg-green-700 transition"
+          >
+            <Download size={18} />
+            Exportar CSV
+          </button>
+          <button 
+            onClick={() => {
+              if (showForm) {
+                setShowForm(false);
+                setEditingId(null);
+              } else {
+                setShowForm(true);
+              }
+            }}
+            className="px-4 py-2 bg-blue-600 text-white font-bold rounded-lg shadow-md hover:bg-blue-700 transition"
+          >
+            {showForm ? 'Cancelar' : 'Nova Ordem de Serviço'}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-        {trucks.map(truck => {
-          const totalCost = maintenance
+        {trucks
+          .filter(truck => filterTruck === 'all' || truck.id === filterTruck)
+          .map(truck => {
+          const totalCost = filteredMaintenance
             .filter(m => m.truckId === truck.id)
             .reduce((sum, m) => sum + m.cost, 0);
           return (
@@ -204,6 +290,46 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
         </form>
       )}
 
+      <div className="bg-white p-4 rounded-xl shadow-md border border-gray-100 flex flex-col md:flex-row gap-4 items-center">
+        <div className="flex items-center gap-2 text-gray-500 font-medium">
+          <Filter size={20} />
+          <span>Filtros:</span>
+        </div>
+        <div className="flex flex-1 gap-4 flex-col md:flex-row w-full">
+          <select 
+            value={filterTruck} 
+            onChange={(e) => setFilterTruck(e.target.value)}
+            className="p-2 border rounded-md min-w-[200px]"
+          >
+            <option value="all">Todos os Equipamentos</option>
+            {trucks.map(t => (
+              <option key={t.id} value={t.id}>{t.plate} - {t.model}</option>
+            ))}
+          </select>
+          <select 
+            value={filterType} 
+            onChange={(e) => setFilterType(e.target.value)}
+            className="p-2 border rounded-md"
+          >
+            <option value="all">Todos os Tipos</option>
+            <option value="preventive">Preventiva</option>
+            <option value="corrective">Corretiva</option>
+            <option value="tire">Pneus</option>
+            <option value="oil">Troca de Óleo</option>
+          </select>
+          <select 
+            value={filterYear} 
+            onChange={(e) => setFilterYear(e.target.value)}
+            className="p-2 border rounded-md"
+          >
+            <option value="all">Todos os Anos</option>
+            {years.map(y => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
       <div className="bg-white rounded-xl shadow-md border border-gray-100 overflow-hidden">
         <table className="w-full text-left table-auto">
           <thead className="bg-gray-50 border-b">
@@ -219,7 +345,7 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {maintenance.map(m => {
+            {filteredMaintenance.map(m => {
               const truck = trucks.find(t => t.id === m.truckId);
               return (
                 <tr key={m.id} className="hover:bg-gray-50 transition-colors">
@@ -228,7 +354,9 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
                   <td className="p-4">
                     <div className="flex items-center gap-2">
                       {getTypeIcon(m.type)}
-                      <span className="capitalize">{m.type}</span>
+                      <span className="capitalize">
+                        {tipoTranslations[m.type] || m.type}
+                      </span>
                     </div>
                   </td>
                   <td className="p-4 text-gray-600">{m.description}</td>

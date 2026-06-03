@@ -18,6 +18,9 @@ export interface Expense {
   fines?: number;
   others?: number;
   type: 'internal' | 'external';
+  receiptImage?: string; // Anexo do Comprovante (Base64)
+  ciot?: string; // Geração de CIOT
+  mdfe?: string; // Geração de MDF-e
 }
 
 export interface Driver {
@@ -25,7 +28,7 @@ export interface Driver {
   name: string;
 }
 
-export type Role = 'admin' | 'user';
+export type Role = 'admin' | 'user' | 'mechanic' | 'finance' | 'viewer';
 
 export interface User {
   id: string;
@@ -35,7 +38,7 @@ export interface User {
   profilePicture?: string;
 }
 
-export type View = 'dashboard' | 'motorista-interno' | 'motorista-externo' | 'user-management' | 'driver-management' | 'advanced-reports' | 'tracking' | 'maintenance' | 'fleet';
+export type View = 'dashboard' | 'motorista-interno' | 'motorista-externo' | 'user-management' | 'driver-management' | 'advanced-reports' | 'tracking' | 'maintenance' | 'fleet' | 'dre';
 
 export interface MaintenanceRecord {
   id: string;
@@ -55,6 +58,7 @@ export interface Truck {
   year: number;
   status: 'active' | 'maintenance' | 'idle';
   lastOdometer: number;
+  nextMaintenanceOdometer?: number; // Controle de Manutenção Preventiva
 }
 
 export interface LocationRecord {

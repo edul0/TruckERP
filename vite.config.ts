@@ -4,13 +4,11 @@ import react from '@vitejs/plugin-react'
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
-  // Impede que o Vite limpe a tela e esconda os erros do Rust
-  clearScreen: false,
-  // O Tauri espera uma porta fixa e falha se ela não estiver disponível
-  server: {
-    port: 1420,
-    strictPort: true,
+  define: {
+    'process.env.GOOGLE_MAPS_PLATFORM_KEY': JSON.stringify(process.env.GOOGLE_MAPS_PLATFORM_KEY || '')
   },
-  // Permite o uso de variáveis de ambiente do Tauri
-  envPrefix: ['VITE_', 'TAURI_'],
+  server: {
+    host: '0.0.0.0',
+    port: 3000,
+  }
 })
