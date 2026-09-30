@@ -111,7 +111,7 @@ const DriverManagement: React.FC<DriverManagementProps> = ({ drivers, onAddDrive
             {driverToDelete && <ConfirmationModal
                 isOpen={!!driverToDelete}
                 title="Confirmar Exclusão"
-                message={`Tem certeza que deseja excluir o motorista "${driverToDelete.name}"? Todos os fretes associados a ele também serão removidos permanentemente. Esta ação não pode ser desfeita.`}
+                message={`Deseja excluir o motorista "${driverToDelete.name}"? A exclusão será bloqueada se houver fretes vinculados, para preservar o histórico.`}
                 onConfirm={handleConfirmDelete}
                 onCancel={() => setDriverToDelete(null)}
             />}

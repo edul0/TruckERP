@@ -63,7 +63,7 @@ const Settings: React.FC<SettingsProps> = ({ currentLogo, onLogoChange }) => {
                         </div>
                     </div>
                      {logoPreview && (
-                        <p className="text-sm text-blue-600 bg-blue-50 p-3 rounded-md">
+                        <p className="text-sm text-brand-600 bg-brand-50 p-3 rounded-md">
                             Pré-visualização: O novo logotipo está pronto para ser salvo.
                         </p>
                     )}

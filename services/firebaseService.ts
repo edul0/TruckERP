@@ -1,51 +1,30 @@
-import { initializeApp } from 'firebase/app';
-import { getFirestore, doc, getDoc, setDoc } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
-import { Expense, Driver, User } from '../types';
-
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-
-const COMPANY_ID = 'frotapro_main';
-
-interface UserData {
-    expenses: Expense[];
-    drivers: Driver[];
-    users: User[];
+import { doc, getDocFromServer, runTransaction } from 'firebase/firestore';
+import { DUMMY_DRIVERS, DUMMY_EXPENSES, DUMMY_USERS, DUMMY_TRUCKS, DUMMY_MAINTENANCE, DUMMY_TRACKING } from '../constants';
+import { emptyData, parseData, type UserData } from '../lib/data';
+import { accountId, auth, db, isDemo } from './session';
+import { readLocalData, writeLocalData } from '../lib/localData';
+import type { User } from '../types';
+export async function fetchUserData(user?: User): Promise<UserData> {
+ if (isDemo) {
+  return readLocalData(localStorage, { expenses: DUMMY_EXPENSES, drivers: DUMMY_DRIVERS, users: DUMMY_USERS, trucks: DUMMY_TRUCKS, maintenance: DUMMY_MAINTENANCE, trackingData: DUMMY_TRACKING, revision: 0 }, user);
+ }
+ if (!auth.currentUser) throw new Error('Entre novamente para consultar a base.');
+ const snapshot = await getDocFromServer(doc(db, 'fleet_workspaces', accountId));
+ return snapshot.exists() ? parseData({ ...snapshot.data(), users: [] }) : emptyData();
 }
-
-export const fetchUserData = async (): Promise<UserData> => {
-    console.log(`Buscando dados na nuvem da empresa principal...`);
-    try {
-        const accountDocRef = doc(db, 'erp_accounts', COMPANY_ID);
-        const docSnap = await getDoc(accountDocRef);
-        
-        if (docSnap.exists()) {
-            return docSnap.data() as UserData;
-        } else {
-             return {
-                expenses: [],
-                drivers: [],
-                users: [{ id: 'admin_id', username: 'admin', password: 'admin', role: 'admin' }]
-            };
-        }
-    } catch (e) {
-        console.error("Erro ao buscar dados do Firestore:", e);
-        return {
-            expenses: [],
-            drivers: [],
-            users: []
-        };
-    }
-};
-
-export const saveUserData = async (data: UserData): Promise<void> => {
-    console.log(`Salvando blob de dados no Firestore para a empresa principal...`);
-    try {
-        const accountDocRef = doc(db, 'erp_accounts', COMPANY_ID);
-        await setDoc(accountDocRef, data, { merge: true });
-        console.log("Dados salvos com sucesso na nuvem!");
-    } catch (e) {
-        console.error("Erro ao gravar dados no Firestore:", e);
-    }
-};
+export async function saveUserData(input: UserData, user: User): Promise<number> {
+ const data = parseData(input);
+ if (isDemo) {
+  return writeLocalData(localStorage, data, user);
+ }
+ if (!auth.currentUser) throw new Error('Entre novamente antes de salvar.');
+ const reference = doc(db, 'fleet_workspaces', accountId);
+ return runTransaction(db, async transaction => {
+  const current = await transaction.get(reference);
+  const revision = current.exists() ? current.data().revision ?? 0 : 0;
+  if (revision !== data.revision) throw new Error('A base foi alterada por outro usuário. Recarregue antes de salvar para evitar sobrescrever dados.');
+  const { users, ...businessData } = data;
+  transaction.set(reference, JSON.parse(JSON.stringify({ ...businessData, revision: revision + 1 })));
+  return revision + 1;
+ });
+}

@@ -1,3 +1,5 @@
+import { expenseReport } from '../lib/report';
+import { tripCosts } from '../lib/finance';
 
 import React, { useMemo, useState } from 'react';
 import { Expense, Driver } from '../types';
@@ -59,13 +61,13 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
         if (startDate) {
             const start = new Date(startDate);
             start.setMinutes(start.getMinutes() + start.getTimezoneOffset());
-            expensesToFilter = expensesToFilter.filter(e => new Date(e.date) >= start);
+            expensesToFilter = expensesToFilter.filter(e => e.date >= startDate);
         }
 
         if (endDate) {
             const end = new Date(endDate);
             end.setMinutes(end.getMinutes() + end.getTimezoneOffset());
-            expensesToFilter = expensesToFilter.filter(e => new Date(e.date) <= end);
+            expensesToFilter = expensesToFilter.filter(e => e.date <= endDate);
         }
 
         return expensesToFilter;
@@ -74,7 +76,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
     const overallStats = useMemo(() => {
         // FIX: Ensure all values are treated as numbers to prevent type errors from string concatenation.
         const totalFreight = filteredExpenses.reduce((sum, e) => sum + (Number(e.freightValue) || 0), 0);
-        const totalExpensesValue = filteredExpenses.reduce((sum, e) => sum + (Number(e.fueling) || 0) + (Number(e.driverExpenses) || 0) + (Number(e.toll) || 0) + (Number(e.thirdPartyFreight) || 0) + (Number(e.seguro) || 0), 0);
+        const totalExpensesValue = filteredExpenses.reduce((sum, e) => sum + tripCosts(e), 0);
         const netResult = totalFreight - totalExpensesValue;
         const totalKm = filteredExpenses.reduce((sum, e) => sum + ((Number(e.exitOdometer) || 0) - (Number(e.entryOdometer) || 0)), 0);
         return { totalFreight, totalExpenses: totalExpensesValue, netResult, totalKm };
@@ -88,12 +90,13 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
             driverExpenses: number;
             thirdPartyFreight: number;
             seguro: number;
+            loadingUnloading: number; fines: number; others: number;
         } = {
             fueling: 0,
             toll: 0,
             driverExpenses: 0,
             thirdPartyFreight: 0,
-            seguro: 0,
+            seguro: 0, loadingUnloading: 0, fines: 0, others: 0,
         };
         for (const expense of filteredExpenses) {
             breakdown.fueling += Number(expense.fueling) || 0;
@@ -101,6 +104,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
             breakdown.driverExpenses += Number(expense.driverExpenses) || 0;
             breakdown.thirdPartyFreight += Number(expense.thirdPartyFreight) || 0;
             breakdown.seguro += Number(expense.seguro) || 0;
+            breakdown.loadingUnloading += expense.loadingUnloading || 0; breakdown.fines += expense.fines || 0; breakdown.others += expense.others || 0;
         }
         return breakdown;
     }, [filteredExpenses]);
@@ -116,7 +120,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
             if (performanceData[expense.driverId]) {
                 // FIX: Ensure all values are treated as numbers to prevent type errors.
                 performanceData[expense.driverId].freight += Number(expense.freightValue) || 0;
-                performanceData[expense.driverId].expenses += (Number(expense.fueling) || 0) + (Number(expense.driverExpenses) || 0) + (Number(expense.toll) || 0) + (Number(expense.thirdPartyFreight) || 0) + (Number(expense.seguro) || 0);
+                performanceData[expense.driverId].expenses += tripCosts(expense);
                 performanceData[expense.driverId].km += (Number(expense.exitOdometer) || 0) - (Number(expense.entryOdometer) || 0);
                 performanceData[expense.driverId].tripCount++;
             }
@@ -155,7 +159,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
                 monthlyData[monthKey] = { freight: 0, expenses: 0, netResult: 0 };
             }
             // FIX: Ensure all values are treated as numbers for correct calculation.
-            const totalTripExpenses = (Number(expense.fueling) || 0) + (Number(expense.driverExpenses) || 0) + (Number(expense.toll) || 0) + (Number(expense.thirdPartyFreight) || 0) + (Number(expense.seguro) || 0);
+            const totalTripExpenses = tripCosts(expense);
             monthlyData[monthKey].freight += Number(expense.freightValue) || 0;
             monthlyData[monthKey].expenses += totalTripExpenses;
             monthlyData[monthKey].netResult += (Number(expense.freightValue) || 0) - totalTripExpenses;
@@ -177,7 +181,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
         toll: 'Pedágio',
         driverExpenses: 'Despesas Motorista',
         thirdPartyFreight: 'Frete Terceiro',
-        seguro: 'Seguro',
+        seguro: 'Seguro', loadingUnloading: 'Carga e descarga', fines: 'Multas', others: 'Outros custos',
     };
     
     const chartData = useMemo(() => {
@@ -206,63 +210,14 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
     };
     
     const handleExportPdf = async () => {
-        setIsGeneratingPdf(true);
-        const input = document.getElementById('printableArea');
-
-        if (!input) {
-            setIsGeneratingPdf(false);
-            console.error("Elemento para impressão não encontrado!");
-            return;
-        }
-
-        try {
-            const canvas = await html2canvas(input, {
-                scale: 2, // Aumenta a resolução para melhor qualidade no PDF
-                useCORS: true,
-                onclone: (document) => {
-                    const clonedElement = document.getElementById('printableArea');
-                    if (clonedElement) {
-                        // Força a visibilidade no clone para captura
-                        clonedElement.style.display = 'block';
-                    }
-                }
-            });
-
-            const imgData = canvas.toDataURL('image/png');
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = pdf.internal.pageSize.getHeight();
-
-            const canvasWidth = canvas.width;
-            const canvasHeight = canvas.height;
-            
-            const ratio = canvasWidth / pdfWidth;
-            const imgHeight = canvasHeight / ratio;
-            let heightLeft = imgHeight;
-            let position = 15; // margin top
-
-            pdf.addImage(imgData, 'PNG', 10, position, pdfWidth - 20, imgHeight);
-            heightLeft -= (pdfHeight - 15);
-
-            while (heightLeft > 0) {
-                position = heightLeft - imgHeight - 15;
-                pdf.addPage();
-                pdf.addImage(imgData, 'PNG', 10, position, pdfWidth - 20, imgHeight);
-                heightLeft -= (pdfHeight - 15);
-            }
-            
-            const driverName = selectedDriverId === 'all' ? 'geral' : driverMap.get(selectedDriverId)?.replace(/\s+/g, '_') || 'desconhecido';
-            const filename = `relatorio_avancado_${driverName}.pdf`;
-            const pdfOutput = pdf.output('arraybuffer');
-            await downloadFile(new Uint8Array(pdfOutput), filename);
-
-        } catch (error) {
-            console.error("Erro ao gerar PDF:", error);
-        } finally {
-            setIsGeneratingPdf(false);
-        }
+      setIsGeneratingPdf(true);
+      try {
+        const pdf = await expenseReport('Análise de viagens', filteredExpenses, drivers, 'Dados conforme os filtros da análise');
+        await downloadFile(new Uint8Array(pdf.output('arraybuffer')), 'analise-viagens.pdf');
+      } catch (error) { window.alert('Não foi possível gerar o relatório. Tente novamente.'); }
+      finally { setIsGeneratingPdf(false); }
     };
-    
+
     const PrintableContent = () => (
       <>
         <div className="print-header mb-8">
@@ -304,7 +259,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
                     {driverPerformance.map(d => (
                         <tr key={d.driverId}>
                             <td>{d.driverName}</td>
-                            <td className={`font-bold text-right currency ${d.netResult >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>{formatCurrency(d.netResult)}</td>
+                            <td className={`font-bold text-right currency ${d.netResult >= 0 ? 'text-brand-700' : 'text-orange-700'}`}>{formatCurrency(d.netResult)}</td>
                             <td className="text-right currency">{formatCurrency(d.freight)}</td>
                             <td className="text-right">{d.tripCount}</td>
                         </tr>
@@ -316,7 +271,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
         <div className="mb-8 page-break-before">
             <h3 className="text-2xl font-semibold mb-3 print-section-title">Análise de Despesas</h3>
              {Object.entries(expenseBreakdown).map(([key, value]) => {
-                const percentage = (value / overallStats.totalExpenses) * 100;
+                const percentage = overallStats.totalExpenses > 0 ? (value / overallStats.totalExpenses) * 100 : 0;
                 return (
                     <div key={key} className="flex justify-between items-center mb-2 text-sm p-2 border-b">
                         <span className="font-medium text-gray-700">{expenseLabels[key as keyof typeof expenseLabels]}</span>
@@ -338,7 +293,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
                             <td className="capitalize">{formatMonth(item.month)}</td>
                             <td className="text-right currency">{formatCurrency(item.freight)}</td>
                             <td className="text-right currency">{formatCurrency(item.expenses)}</td>
-                            <td className={`font-bold text-right currency ${item.netResult >= 0 ? 'text-blue-700' : 'text-orange-700'}`}>{formatCurrency(item.netResult)}</td>
+                            <td className={`font-bold text-right currency ${item.netResult >= 0 ? 'text-brand-700' : 'text-orange-700'}`}>{formatCurrency(item.netResult)}</td>
                         </tr>
                     ))}
                 </tbody>
@@ -432,7 +387,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
                                 {driverPerformance.map(driver => (
                                     <tr key={driver.driverId} className="border-b hover:bg-gray-50">
                                         <td className="p-3 font-medium text-gray-700">{driver.driverName}</td>
-                                        <td className={`p-3 font-bold text-right ${driver.netResult >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>
+                                        <td className={`p-3 font-bold text-right ${driver.netResult >= 0 ? 'text-brand-600' : 'text-orange-600'}`}>
                                             {formatCurrency(driver.netResult)}
                                         </td>
                                         <td className="p-3 text-green-600 text-right">{formatCurrency(driver.freight)}</td>
@@ -477,7 +432,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
                             </div>
                             <div className="space-y-3">
                                 {chartData.map((item, index) => {
-                                    const percentage = (item.value / overallStats.totalExpenses) * 100;
+                                    const percentage = overallStats.totalExpenses > 0 ? (item.value / overallStats.totalExpenses) * 100 : 0;
                                     return (
                                         <div key={item.name} className="flex items-center text-sm">
                                             <span style={{ backgroundColor: COLORS[index % COLORS.length] }} className="block w-3 h-3 rounded-full mr-2 flex-shrink-0"></span>
@@ -516,7 +471,7 @@ const AdvancedReports: React.FC<AdvancedReportsProps> = ({ expenses, drivers }) 
                                     <td className="p-3 font-medium text-gray-700 capitalize">{formatMonth(item.month)}</td>
                                     <td className="p-3 text-green-600 text-right">{formatCurrency(item.freight)}</td>
                                     <td className="p-3 text-red-600 text-right">{formatCurrency(item.expenses)}</td>
-                                    <td className={`p-3 font-bold text-right ${item.netResult >= 0 ? 'text-blue-600' : 'text-orange-600'}`}>
+                                    <td className={`p-3 font-bold text-right ${item.netResult >= 0 ? 'text-brand-600' : 'text-orange-600'}`}>
                                         {formatCurrency(item.netResult)}
                                     </td>
                                 </tr>

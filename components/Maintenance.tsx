@@ -1,3 +1,4 @@
+import { localDateKey, displayDate } from '../lib/finance';
 import React, { useState, useMemo } from 'react';
 import { MaintenanceRecord, Truck } from '../types';
 import { Wrench, Calendar, DollarSign, PenTool, CheckCircle, Clock, Pencil, Trash2, Filter, Download } from 'lucide-react';
@@ -11,11 +12,12 @@ interface MaintenanceProps {
 }
 
 export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, onAddMaintenance, onUpdateMaintenance, onDeleteMaintenance }) => {
+  const [formError, setFormError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     truckId: trucks[0]?.id || '',
-    date: new Date().toISOString().split('T')[0],
+    date: localDateKey(),
     type: 'preventive' as any,
     description: '',
     cost: '',
@@ -29,6 +31,8 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
+    try {
     if (editingId && onUpdateMaintenance) {
       onUpdateMaintenance({
         id: editingId,
@@ -43,11 +47,12 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
         odometer: parseInt(formData.odometer as string) || 0
       });
     }
+    } catch (error) { setFormError(error instanceof Error ? error.message : 'Não foi possível salvar.'); return; }
     setShowForm(false);
     setEditingId(null);
     setFormData({
       truckId: trucks[0]?.id || '',
-      date: new Date().toISOString().split('T')[0],
+      date: localDateKey(),
       type: 'preventive',
       description: '',
       cost: '',
@@ -89,7 +94,7 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
   const getTypeIcon = (type: string) => {
     switch (type) {
       case 'tire': return <PenTool className="w-5 h-5 text-gray-500" />;
-      case 'oil': return <DollarSign className="w-5 h-5 text-blue-500" />;
+      case 'oil': return <DollarSign className="w-5 h-5 text-brand-500" />;
       case 'preventive': return <CheckCircle className="w-5 h-5 text-green-500" />;
       case 'corrective': return <Wrench className="w-5 h-5 text-red-500" />;
       default: return <Wrench className="w-5 h-5 text-gray-500" />;
@@ -188,7 +193,7 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
                 setShowForm(true);
               }
             }}
-            className="px-4 py-2 bg-blue-600 text-white font-bold rounded-lg shadow-md hover:bg-blue-700 transition"
+            className="px-4 py-2 bg-brand-600 text-white font-bold rounded-lg shadow-md hover:bg-brand-700 transition"
           >
             {showForm ? 'Cancelar' : 'Nova Ordem de Serviço'}
           </button>
@@ -213,7 +218,7 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
               </div>
               <div className="mt-4">
                 <p className="text-xs text-gray-500">Total Gasto em Manutenção</p>
-                <p className="text-lg font-bold text-blue-600">{totalCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
+                <p className="text-lg font-bold text-brand-600">{totalCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
               </div>
             </div>
           );
@@ -221,7 +226,8 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
       </div>
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="bg-white p-6 rounded-lg shadow-md border border-blue-100 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-in slide-in-from-top duration-300">
+        <form onSubmit={handleSubmit} className="bg-white p-6 rounded-lg shadow-md border border-brand-100 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-in slide-in-from-top duration-300">
+              {formError && <p role="alert" className="text-red-700 bg-red-50 p-3 rounded">{formError}</p>}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Caminhão</label>
             <select 
@@ -267,7 +273,7 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Custo (R$)</label>
             <input 
-              type="number"
+              type="number" min="0"
               value={formData.cost}
               onChange={e => setFormData({...formData, cost: e.target.value})}
               className="w-full p-2 border rounded-md"
@@ -367,7 +373,7 @@ export const Maintenance: React.FC<MaintenanceProps> = ({ maintenance, trucks, o
                     <div className="flex items-center justify-end gap-2">
                       <button 
                         onClick={() => handleEdit(m)}
-                        className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                        className="p-1.5 text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
                         title="Editar"
                       >
                         <Pencil size={18} />

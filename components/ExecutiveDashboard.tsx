@@ -1,25 +1,27 @@
+import { expenseReport } from '../lib/report';
+import { currency, displayDate, localDateKey, monthlyTotals, sumMoney, tripCosts } from '../lib/finance';
 import React, { useState, useRef } from 'react';
 import { Expense, Driver, Truck, MaintenanceRecord } from '../types';
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
-import { 
-  TrendingUp, 
-  Truck as TruckIcon, 
-  Users, 
-  Wrench, 
+import {
+  TrendingUp,
+  Truck as TruckIcon,
+  Users,
+  Wrench,
   AlertCircle,
   BarChart3,
   DollarSign,
   Printer,
   Settings
 } from 'lucide-react';
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
   ResponsiveContainer,
   LineChart,
   Line,
@@ -42,44 +44,20 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
     maintenanceDist: true,
     criticalItems: true
   });
+  const [chartPeriod, setChartPeriod] = useState<'six' | 'year' | 'all'>('all');
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const dashboardRef = useRef<HTMLDivElement>(null);
-  
+
   const handlePrint = async () => {
-    if (!dashboardRef.current) return;
     try {
-        const canvas = await html2canvas(dashboardRef.current, { scale: 2 });
-        const imgData = canvas.toDataURL('image/png');
-        const pdf = new jsPDF('p', 'mm', 'a4');
-        const pdfWidth = pdf.internal.pageSize.getWidth();
-        const pageHeight = pdf.internal.pageSize.getHeight();
-        const imgHeight = (canvas.height * pdfWidth) / canvas.width;
-        let heightLeft = imgHeight;
-        let position = 0;
-        
-        pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-        heightLeft -= pageHeight;
-
-        while (heightLeft > 0) {
-            position -= pageHeight;
-            pdf.addPage();
-            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
-            heightLeft -= pageHeight;
-        }
-
-        pdf.save('painel-executivo.pdf');
-    } catch (e) {
-        console.error('Error generating PDF', e);
-        // Fallback
-        window.print();
-    }
+      const pdf = await expenseReport('Resumo financeiro da operação', expenses, drivers, 'Todo o histórico de viagens');
+      pdf.save('painel-executivo.pdf');
+    } catch { window.alert('Não foi possível gerar o relatório. Tente novamente.'); }
   };
 
   // Calculations
-  const totalRevenue = expenses.reduce((sum, exp) => sum + exp.freightValue, 0);
-  const totalExpenses = expenses.reduce((sum, exp) => 
-    sum + exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
-    (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0), 0);
+  const totalRevenue = sumMoney(expenses, expense => expense.freightValue);
+  const totalExpenses = sumMoney(expenses, tripCosts);
   const netProfit = totalRevenue - totalExpenses;
   const margin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
@@ -87,13 +65,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
   const maintenanceTrucks = trucks.filter(t => t.status === 'maintenance').length;
   const pendingMaintenance = maintenance.filter(m => m.status === 'pending').length;
 
-  // Chart Data: Revenue vs Expenses by Month (simplified)
-  const chartData = [
-    { name: 'Jan', receita: 45000, despesa: 32000 },
-    { name: 'Fev', receita: 52000, despesa: 38000 },
-    { name: 'Mar', receita: 48000, despesa: 35000 },
-    { name: 'Abr', receita: totalRevenue / 10, despesa: totalExpenses / 10 }, // Scale for display
-  ];
+  const chartData = monthlyTotals(expenses, chartPeriod);
 
   const maintenanceData = [
     { name: 'Pneus', value: maintenance.filter(m => m.type === 'tire').length },
@@ -110,14 +82,14 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
     return { ...truck, maintenanceCost: cost };
   }).sort((a, b) => b.maintenanceCost - a.maintenanceCost);
 
-  const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444'];
+  const COLORS = ['#17663c', '#8fc5a0', '#b58a38', '#c85b50'];
 
   return (
-    <div ref={dashboardRef} className="space-y-6 sm:space-y-8 animate-in fade-in duration-500 pb-10">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 relative">
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Resumo Operacional</h1>
-        <div className="flex gap-2 w-full sm:w-auto relative" data-html2canvas-ignore="true">
-            <button 
+    <div ref={dashboardRef} className="executive-dashboard space-y-6 sm:space-y-8 animate-in fade-in duration-500 pb-10">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 flex-wrap relative">
+        <div><p className="eyebrow">GESTÃO DE FROTA</p><h1 className="text-2xl sm:text-3xl font-bold text-gray-800">Visão geral da operação</h1><p className="mt-2 text-sm text-gray-500">Receitas e despesas registradas. Resultado antes de tributos e manutenção.</p></div>
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto relative" data-html2canvas-ignore="true">
+            <button
                 onClick={() => setIsConfigOpen(!isConfigOpen)}
                 className="flex items-center justify-center gap-2 bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-200 shadow-sm hover:bg-gray-50 transition font-medium text-sm"
             >
@@ -147,25 +119,23 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
                 </div>
               </div>
             )}
-            <button 
+            <button
                 onClick={handlePrint}
-                className="no-print flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-200 shadow-sm hover:bg-gray-50 hover:text-blue-600 transition font-medium text-sm"
+                className="no-print flex-1 sm:flex-none flex items-center justify-center gap-2 bg-white text-gray-700 px-4 py-2 rounded-lg border border-gray-200 shadow-sm hover:bg-gray-50 hover:text-brand-600 transition font-medium text-sm"
             >
                 <Printer className="w-4 h-4" />
                 Imprimir Relatório
             </button>
-            <div className="hidden sm:flex text-xs sm:text-sm text-gray-500 bg-white px-3 py-2 rounded-lg border border-gray-100 shadow-sm items-center">
-              Sincronizado: {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-            </div>
+
         </div>
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+      <div className="kpi-grid grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex flex-col justify-between">
           <div className="flex items-center justify-between mb-4">
-            <span className="p-2 bg-blue-50 rounded-lg"><DollarSign className="text-blue-600 w-6 h-6" /></span>
-            <span className="text-xs font-bold text-green-500">+12.5%</span>
+            <span className="p-2 bg-brand-50 rounded-lg"><DollarSign className="text-brand-600 w-6 h-6" /></span>
+            <span className="text-xs font-medium text-gray-500">Total registrado</span>
           </div>
           <div>
             <p className="text-sm font-medium text-gray-500">Faturamento Bruto</p>
@@ -179,7 +149,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
             <span className="text-xs font-bold text-emerald-500">{margin.toFixed(1)}% Margem</span>
           </div>
           <div>
-            <p className="text-sm font-medium text-gray-500">Lucro Líquido</p>
+            <p className="text-sm font-medium text-gray-500">Resultado das viagens</p>
             <p className="text-2xl font-bold text-emerald-600">{netProfit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
           </div>
         </div>
@@ -211,27 +181,28 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
         {/* Main Chart */}
         {showWidgets.financial && (
         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
             <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-blue-600" /> Desempenho Financeiro
+              <BarChart3 className="w-5 h-5 text-brand-600" /> Desempenho Financeiro
             </h3>
-            <select className="text-sm border-none bg-gray-50 rounded px-2 py-1 outline-none">
-              <option>Últimos 6 meses</option>
-              <option>Ano atual</option>
+            <select aria-label="Período do gráfico" value={chartPeriod} onChange={e => setChartPeriod(e.target.value as typeof chartPeriod)} className="text-sm border-none bg-gray-50 rounded px-2 py-1">
+              <option value="all">Todo o histórico</option>
+              <option value="six">Últimos 6 meses</option>
+              <option value="year">Ano atual até hoje</option>
             </select>
           </div>
           <div className="h-80 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} />
-                <YAxis axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} tickFormatter={(value) => `R$${value/1000}k`} />
-                <Tooltip 
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#8ba393', fontSize: 12}} />
+                <YAxis axisLine={false} tickLine={false} tick={{fill: '#8ba393', fontSize: 12}} tickFormatter={(value) => `R$${value/1000}k`} />
+                <Tooltip
                   contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                  formatter={(value: number) => [value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }), '']}
+                  formatter={(value, name) => [currency(Number(value)), name]}
                 />
-                <Bar dataKey="receita" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={30} name="Receita" />
-                <Bar dataKey="despesa" fill="#94a3b8" radius={[4, 4, 0, 0]} barSize={30} name="Despesa" />
+                <Bar dataKey="receita" fill="#17663c" radius={[4, 4, 0, 0]} barSize={30} name="Receita" />
+                <Bar dataKey="despesa" fill="#8ba393" radius={[4, 4, 0, 0]} barSize={30} name="Despesa" />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -252,8 +223,8 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
                   <span className="font-bold text-gray-900">{truck.maintenanceCost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div 
-                    className="bg-orange-500 h-2 rounded-full transition-all duration-1000" 
+                  <div
+                    className="bg-brand-500 h-2 rounded-full transition-all duration-1000"
                     style={{ width: `${Math.min(100, (truck.maintenanceCost / Math.max(...truckMaintenanceCosts.map(t => t.maintenanceCost), 1)) * 100)}%` }}
                   ></div>
                 </div>
@@ -271,7 +242,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
           <h3 className="text-lg font-bold text-gray-800 mb-6 flex items-center gap-2">
             <TruckIcon className="w-5 h-5 text-emerald-600" /> Distribuição de Manutenção
           </h3>
-          <div className="h-80 w-full flex items-center justify-center">
+          <div className="relative h-80 w-full flex items-center justify-center">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -288,7 +259,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
                   ))}
                 </Pie>
                 <Tooltip />
-                <legend />
+
               </PieChart>
             </ResponsiveContainer>
             <div className="absolute flex flex-col items-center justify-center pointer-events-none">
@@ -343,12 +314,12 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({ expenses, drivers
                 </div>
                 <div>
                   <p className="font-medium text-gray-800">{m.description}</p>
-                  <p className="text-xs text-gray-500">ID Caminhão: {m.truckId} • Previsto para: {new Date(m.date).toLocaleDateString()}</p>
+                  <p className="text-xs text-gray-500">ID Caminhão: {m.truckId} • Previsto para: {displayDate(m.date)}</p>
                 </div>
               </div>
               <div className="text-right">
                 <p className="font-bold text-gray-800">{m.cost.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
-                <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xxs font-bold uppercase tracking-wider">Atrasado</span>
+                <span className="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xxs font-bold uppercase tracking-wider">{m.date < localDateKey() ? 'Atrasado' : 'Agendado'}</span>
               </div>
             </div>
           ))}

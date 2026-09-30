@@ -1,42 +1,35 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { cloudProfile, isDemo, loginCloud, logout } from './services/session';
+import { emptyData, type UserData } from './lib/data';
+import { normalizeExpense, validateExpense, validateMaintenance } from './lib/validation';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { Expense, Driver, View, User, Role, Truck, MaintenanceRecord } from './types';
 import Sidebar from './components/Sidebar';
-import { ExecutiveDashboard } from './components/ExecutiveDashboard';
-import { ExpensesList } from './components/ExpensesList';
+const ExecutiveDashboard = lazy(() => import('./components/ExecutiveDashboard').then(module => ({ default: module.ExecutiveDashboard })));
+const ExpensesList = lazy(() => import('./components/ExpensesList').then(module => ({ default: module.ExpensesList })));
 import Login from './components/Login';
-import UserManagement from './components/UserManagement';
-import DriverManagement from './components/DriverManagement';
-import AdvancedReports from './components/AdvancedReports';
-import TrackingMap from './components/TrackingMap';
-import { Maintenance } from './components/Maintenance';
-import { DRE } from './components/DRE';
+const UserManagement = lazy(() => import('./components/UserManagement'));
+const DriverManagement = lazy(() => import('./components/DriverManagement'));
+const AdvancedReports = lazy(() => import('./components/AdvancedReports'));
+const TrackingMap = lazy(() => import('./components/TrackingMap'));
+const Maintenance = lazy(() => import('./components/Maintenance').then(module => ({ default: module.Maintenance })));
+const DRE = lazy(() => import('./components/DRE').then(module => ({ default: module.DRE })));
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { 
-  DUMMY_DRIVERS, 
-  DUMMY_EXPENSES, 
-  DUMMY_USERS, 
-  DUMMY_TRACKING,
-  DUMMY_TRUCKS,
-  DUMMY_MAINTENANCE
-} from './constants';
 import { SaveIcon } from './components/icons/SaveIcon';
 import { fetchUserData, saveUserData } from './services/firebaseService';
 
-const ADMIN_VIEWS: View[] = ['user-management', 'fleet'];
+const VIEW_ROLES: Record<View, Role[]> = {
+ dashboard: ['admin', 'user', 'finance', 'viewer'], dre: ['admin', 'finance'],
+ 'motorista-interno': ['admin', 'user', 'finance', 'viewer'], 'motorista-externo': ['admin', 'user', 'finance', 'viewer'],
+ 'driver-management': ['admin', 'user', 'finance', 'viewer'], 'advanced-reports': ['admin', 'user', 'finance', 'viewer'],
+ tracking: ['admin', 'finance', 'viewer'], maintenance: ['admin', 'user', 'mechanic', 'finance'], fleet: ['admin', 'user', 'finance', 'viewer', 'mechanic'], 'user-management': ['admin']
+};
 
 import { ErrorBoundary } from './ErrorBoundary';
 
 const API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
 
 const App: React.FC = () => {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    try {
-      const saved = localStorage.getItem('frotapro_logged_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loginError, setLoginError] = useState<string>('');
   const [view, setView] = useState<View>(() => {
     try {
@@ -47,44 +40,53 @@ const App: React.FC = () => {
     }
   });
   
-  // State is now initialized with dummy data to allow login before cloud data is fetched
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [drivers, setDrivers] = useState<Driver[]>(DUMMY_DRIVERS);
-  const [users, setUsers] = useState<User[]>(() => {
-    try {
-      const saved = localStorage.getItem('frotapro_users');
-      return saved ? JSON.parse(saved) : DUMMY_USERS;
-    } catch {
-      return DUMMY_USERS;
-    }
-  });
-  const [trucks, setTrucks] = useState<Truck[]>(DUMMY_TRUCKS);
-  const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>(DUMMY_MAINTENANCE);
-  const [trackingData, setTrackingData] = useState(DUMMY_TRACKING);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [trucks, setTrucks] = useState<Truck[]>([]);
+  const [maintenance, setMaintenance] = useState<MaintenanceRecord[]>([]);
+  const [trackingData, setTrackingData] = useState<UserData['trackingData']>([]);
+  const [revision, setRevision] = useState(0);
+  const [savedSnapshot, setSavedSnapshot] = useState('');
+  const [dataReady, setDataReady] = useState(false);
+  const [dataError, setDataError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Sync user state changes to localStorage
+  const applyData = (data: UserData, role?: Role) => {
+    setExpenses(data.expenses);
+    setDrivers(data.drivers);
+    setUsers(data.users);
+    setTrucks(data.trucks);
+    setMaintenance(data.maintenance);
+    setTrackingData(data.trackingData);
+    setRevision(data.revision); setSavedSnapshot(JSON.stringify([data.expenses, data.drivers, data.users, data.trucks, data.maintenance, data.trackingData]));
+    setDataReady(true); setDataError('');
+  };
+  const snapshot = JSON.stringify([expenses, drivers, users, trucks, maintenance, trackingData]);
+  const hasUnsavedChanges = dataReady && snapshot !== savedSnapshot;
   useEffect(() => {
-    try {
-      localStorage.setItem('frotapro_users', JSON.stringify(users));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [users]);
-
-  // Sync current user session
+    const warn = (event: BeforeUnloadEvent) => { if (hasUnsavedChanges) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasUnsavedChanges]);
   useEffect(() => {
-    try {
-      if (currentUser) {
-        localStorage.setItem('frotapro_logged_user', JSON.stringify(currentUser));
-      } else {
-        localStorage.removeItem('frotapro_logged_user');
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [currentUser]);
-
+    let active = true;
+    const restore = async () => {
+      try {
+        if (isDemo) {
+          const id = sessionStorage.getItem('frota_demo_session');
+          if (!id) return;
+          const data = await fetchUserData();
+          const user = data.users.find(user => user.id === id);
+          if (active && user) { const { password, ...profile } = user; const scoped = await fetchUserData(profile); if (active) { applyData(scoped); setCurrentUser(profile); } }
+        } else {
+          const profile = await cloudProfile();
+          if (active && profile) { setCurrentUser(profile); applyData(await fetchUserData(), profile.role); }
+        }
+      } catch (error) { if (active) { setLoginError(error instanceof Error ? error.message : 'Não foi possível restaurar a sessão.'); setDataError('Não foi possível carregar a base. Saia e entre novamente.'); } }
+    };
+    void restore();
+    return () => { active = false; };
+  }, []);
   // Sync current active view
   useEffect(() => {
     try {
@@ -111,67 +113,12 @@ const App: React.FC = () => {
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Simulation Engine: Updates driver positions slightly every 5 seconds to feel "real"
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setTrackingData(prev => prev.map(driver => {
-        // Only move if they have speed > 0
-        if (driver.currentLocation.speed === 0) return driver;
-
-        const LatVariation = (Math.random() - 0.5) * 0.002;
-        const LngVariation = (Math.random() - 0.5) * 0.002;
-        
-        const newLocation = {
-          ...driver.currentLocation,
-          lat: driver.currentLocation.lat + LatVariation,
-          lng: driver.currentLocation.lng + LngVariation,
-          timestamp: new Date().toISOString()
-        };
-
-        return {
-          ...driver,
-          lastUpdate: new Date().toISOString(),
-          currentLocation: newLocation,
-          routeHistory: [...driver.routeHistory, newLocation].slice(-50) // Keep last 50 points
-        };
-      }));
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, []);
-
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingMessage, setLoadingMessage] = useState<string>('');
   
   const [toastMessage, setToastMessage] = useState<string>('');
   const [toastTimeoutId, setToastTimeoutId] = useState<number | null>(null);
   
-  // Fetch data from cloud after user logs in
-  useEffect(() => {
-    const loadData = async () => {
-        if (currentUser) {
-            setIsLoading(true);
-            setLoadingMessage('Carregando dados da nuvem...');
-            try {
-                // In a real app, currentUser.id would come from the auth provider
-                const userData = await fetchUserData(); 
-                setExpenses(userData.expenses.length > 0 ? userData.expenses : DUMMY_EXPENSES);
-                setDrivers(userData.drivers.length > 0 ? userData.drivers : DUMMY_DRIVERS);
-                // The cloud might have an updated user list
-                setUsers(userData.users.length > 0 ? userData.users : DUMMY_USERS);
-            } catch (error) {
-                console.error("Failed to fetch data:", error);
-                showToast('Erro ao carregar os dados da nuvem.', 10000);
-            } finally {
-                setIsLoading(false);
-                setLoadingMessage('');
-            }
-        }
-    };
-    loadData();
-  }, [currentUser]);
-
-
   const showToast = useCallback((message: string, duration: number = 5000) => {
     if (toastTimeoutId) {
         window.clearTimeout(toastTimeoutId);
@@ -198,25 +145,24 @@ const App: React.FC = () => {
         return;
     }
     setIsLoading(true);
-    setLoadingMessage('Salvando alterações na nuvem...');
+    setLoadingMessage(isDemo ? 'Salvando demonstração...' : 'Confirmando alterações na nuvem...');
     try {
-        await saveUserData({ expenses, drivers, users });
-        showToast('Dados salvos na nuvem com sucesso!');
+        if (!dataReady) throw new Error('A base não foi carregada. Salvamento bloqueado.');
+        if (currentUser.role === 'viewer') throw new Error('Seu perfil permite apenas consulta.');
+        const nextRevision = await saveUserData({ expenses, drivers, users, trucks, maintenance, trackingData, revision }, currentUser);
+        setRevision(nextRevision); setSavedSnapshot(snapshot);
+        showToast(isDemo ? 'Dados salvos neste navegador.' : 'Dados confirmados na nuvem.');
     } catch (error) {
         console.error("Failed to save data to cloud:", error);
-        showToast('Erro ao salvar os dados na nuvem.', 10000);
+        showToast(error instanceof Error ? error.message : 'Falha ao salvar. As alterações continuam na tela.', 10000);
     } finally {
         setIsLoading(false);
         setLoadingMessage('');
     }
-  }, [currentUser, expenses, drivers, users, showToast]);
+  }, [currentUser, expenses, drivers, users, trucks, maintenance, trackingData, revision, snapshot, dataReady, showToast]);
 
   const handleSetView = useCallback((newView: View) => {
-    const isAdminView = ADMIN_VIEWS.includes(newView);
-    if (isAdminView && currentUser?.role !== 'admin') {
-      showToast('Acesso restrito a administradores.', 5000);
-      return;
-    }
+    if (!currentUser || !VIEW_ROLES[newView]?.includes(currentUser.role)) { showToast('Seu perfil não tem acesso a esta área.'); return; }
     setView(newView);
   }, [currentUser, showToast]);
 
@@ -225,31 +171,18 @@ const App: React.FC = () => {
     setLoadingMessage('Acessando base de dados...');
     setLoginError('');
     try {
-        const data = await fetchUserData();
-        
-        const currentUserList = data.users && data.users.length > 0 ? data.users : users;
-
-        const cleanUsername = username.trim().toLowerCase();
-        const cleanPassword = password.trim();
-        const authUser = currentUserList.find(u => 
-          u.username.trim().toLowerCase() === cleanUsername && 
-          u.password.trim() === cleanPassword
-        );
-
-        if (authUser) {
-          setCurrentUser(authUser); 
-          setExpenses(data.expenses || []);
-          setDrivers(data.drivers || []);
-          setUsers(currentUserList);
-
-          let initialView: View = 'dashboard';
-          if (authUser.role === 'mechanic') initialView = 'maintenance';
-          if (authUser.role === 'user') initialView = 'motorista-interno';
-
-          setView(initialView);
-        } else {
-            setLoginError('Usuário ou senha inválidos. Verifique espaços adicionais e letras maiúsculas.');
-        }
+        let profile: User;
+        let data: UserData;
+        if (isDemo) {
+          data = await fetchUserData();
+          const matched = data.users.find(user => user.username.toLowerCase() === username.trim().toLowerCase() && user.password === password);
+          if (!matched) throw new Error('Usuário ou senha inválidos.');
+          const { password: secret, ...safeProfile } = matched; profile = safeProfile;
+          data = await fetchUserData(profile);
+          sessionStorage.setItem('frota_demo_session', profile.id);
+        } else { profile = await loginCloud(username, password); data = await fetchUserData(); }
+        applyData(data, profile.role); setCurrentUser(profile);
+        setView(profile.role === 'mechanic' ? 'maintenance' : profile.role === 'user' ? 'motorista-interno' : 'dashboard');
     } catch (error) {
         setLoginError(error instanceof Error ? error.message : 'Ocorreu um erro no login.');
     } finally {
@@ -258,12 +191,13 @@ const App: React.FC = () => {
     }
   }, [users]);
   
-  const handleLogout = useCallback(() => {
-      setCurrentUser(null);
-      setExpenses([]);
-      setDrivers([]);
-  }, []);
-
+  const handleLogout = async () => {
+      if (hasUnsavedChanges && !window.confirm('Há alterações não salvas. Deseja sair e descartá-las?')) return;
+      await logout(); setCurrentUser(null); applyData(emptyData()); setDataReady(false);
+  };
+  const assertEdit = (roles: Role[]) => {
+    if (!currentUser || !roles.includes(currentUser.role)) throw new Error('Seu perfil não permite esta alteração.');
+  };
   const addUser = useCallback((username: string, password: string, role: Role) => {
       const newUser: User = {
           id: `u${Date.now()}`,
@@ -291,33 +225,42 @@ const App: React.FC = () => {
   }, []);
 
   const deleteDriver = useCallback((driverId: string) => {
+    if (expenses.some(expense => expense.driverId === driverId)) { showToast('Motorista vinculado a lançamentos. Preserve o histórico financeiro.'); return; }
     setDrivers(prevDrivers => prevDrivers.filter(d => d.id !== driverId));
-    setExpenses(prevExpenses => prevExpenses.filter(e => e.driverId !== driverId));
-  }, []);
+  }, [expenses, showToast]);
 
   const addExpense = useCallback((expense: Omit<Expense, 'id'>) => {
+    assertEdit(['admin', 'user', 'finance']);
+    const issue = validateExpense(expense, drivers); if (issue) throw new Error(issue);
+    expense = normalizeExpense(expense);
     const newExpense: Expense = {
       ...expense,
       id: `exp-${Date.now()}-${Math.random()}`,
     };
     setExpenses(prevExpenses => [newExpense, ...prevExpenses]);
-  }, []);
+  }, [drivers, currentUser]);
   
   const addExpensesBatch = useCallback((newExpenses: Omit<Expense, 'id'>[]) => {
+    assertEdit(['admin', 'user', 'finance']);
+    newExpenses.forEach((expense, index) => { const issue = validateExpense(expense, drivers); if (issue) throw new Error(`Linha ${index + 2}: ${issue}`); });
+    newExpenses = newExpenses.map(normalizeExpense);
     const expensesWithIds: Expense[] = newExpenses.map(exp => ({
       ...exp,
       id: `exp-${Date.now()}-${Math.random()}`,
     }));
     setExpenses(prev => [...expensesWithIds, ...prev]);
-  }, []);
+  }, [drivers, currentUser]);
 
   const updateExpense = useCallback((updatedExpense: Expense) => {
+    assertEdit(['admin', 'user', 'finance']);
+    const issue = validateExpense(updatedExpense, drivers); if (issue) throw new Error(issue);
+    updatedExpense = normalizeExpense(updatedExpense);
     setExpenses(prevExpenses => 
       prevExpenses.map(expense => 
         expense.id === updatedExpense.id ? updatedExpense : expense
       )
     );
-  }, []);
+  }, [drivers, currentUser]);
 
   const deleteExpense = useCallback((expenseId: string) => {
     setExpenses(prevExpenses => prevExpenses.filter(e => e.id !== expenseId));
@@ -332,47 +275,12 @@ const App: React.FC = () => {
       
       return {
         ...driver,
-        currentLocation: finishedCargo ? {
-          ...driver.currentLocation,
-          lat: finishedCargo.lat,
-          lng: finishedCargo.lng,
-          speed: 0
-        } : driver.currentLocation,
-        routeHistory: finishedCargo ? [
-           ...driver.routeHistory, 
-           {lat: finishedCargo.lat, lng: finishedCargo.lng, timestamp: new Date().toISOString(), speed: 0}
-        ] : driver.routeHistory,
         pendingCargos: newPending
       };
     }));
   }, []);
 
-  const handleLinkExpense = useCallback((driverId: string, expense: Expense) => {
-    setTrackingData(prev => prev.map(driver => {
-      if (driver.driverId !== driverId) return driver;
-  
-      // Helper to get random coord near SP
-      const randomLat = -23.5505 + (Math.random() - 0.5) * 5;
-      const randomLng = -46.6333 + (Math.random() - 0.5) * 5;
-  
-      const newCargo = {
-        id: expense.id,
-        description: `NF: ${expense.invoice}`,
-        destination: expense.destination,
-        lat: randomLat,
-        lng: randomLng,
-        priority: Math.random() > 0.6 ? 'high' : 'medium' as any,
-        deadline: expense.date,
-        value: expense.freightValue || expense.thirdPartyFreight || 0
-      };
-      
-      return {
-        ...driver,
-        pendingCargos: [...driver.pendingCargos, newCargo]
-      };
-    }));
-  }, []);
-  
+  const handleLinkExpense = () => showToast('Vínculo de rota indisponível: é necessário um destino geocodificado pelo provedor de rastreamento.');
   const handleBulkUpdateExpenses = useCallback((updates: Expense[], additions: Omit<Expense, 'id'>[], deletions: string[]) => {
     setExpenses(prevExpenses => {
       let newExpenses = [...prevExpenses];
@@ -405,7 +313,8 @@ const App: React.FC = () => {
           case 'fleet': return 'Gestão de Ativos (Frota)';
           case 'user-management': return 'Configurações de Acesso';
           case 'advanced-reports': return 'Business Intelligence';
-          case 'tracking': return 'Monitoramento em Tempo Real';
+          case 'tracking': return 'Posições registradas';
+          case 'dre': return 'Resultado das viagens';
           default: return 'Sistema ERP';
       }
   }
@@ -415,14 +324,18 @@ const App: React.FC = () => {
         return (
             <div className="flex items-center justify-center h-full">
                 <div className="text-center p-10 bg-white rounded-lg shadow-md">
-                    <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-blue-500 mx-auto mb-4"></div>
+                    <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-brand-500 mx-auto mb-4"></div>
                     <h2 className="text-xl font-semibold text-gray-700">{loadingMessage || 'Processando Dados...'}</h2>
                 </div>
             </div>
         );
     }
 
+    if (dataError) return <div role="alert" className="surface text-red-700">{dataError}</div>;
+    if (!dataReady) return <p>Carregando a base...</p>;
+    if (!currentUser || !VIEW_ROLES[view]?.includes(currentUser.role)) return <div className="surface">Seu perfil não tem acesso a esta área.</div>;
     switch (view) {
+      case 'fleet': return <div className="surface"><h1 className="text-2xl font-bold text-brand-900 mb-5">Veículos e equipamentos</h1><div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{trucks.map(truck => <article key={truck.id} className="rounded-xl border border-brand-100 p-5"><p className="text-xl font-bold text-brand-800">{truck.plate}</p><p className="mt-2">{truck.model} • {truck.year}</p><p className="text-sm text-gray-500 mt-2">{truck.lastOdometer.toLocaleString('pt-BR')} km</p><p className="text-sm mt-2">{truck.status === 'active' ? 'Ativo' : truck.status === 'maintenance' ? 'Em manutenção' : 'Parado'}</p></article>)}</div>{trucks.length === 0 && <p>Nenhum veículo cadastrado.</p>}</div>;
       case 'dashboard':
         return <ExecutiveDashboard expenses={expenses} drivers={drivers} trucks={trucks} maintenance={maintenance} />;
       case 'dre':
@@ -432,7 +345,7 @@ const App: React.FC = () => {
       case 'motorista-externo':
         return <ExpensesList type="external" isAdmin={currentUser?.role === 'admin'} expenses={expenses.filter(e => e.type === 'external')} drivers={drivers} onAddExpense={addExpense} onUpdateExpense={updateExpense} onDeleteExpense={deleteExpense} onImportExpenses={addExpensesBatch} showToast={showToast} onBulkUpdate={handleBulkUpdateExpenses} />;
       case 'maintenance':
-        return <Maintenance maintenance={maintenance} trucks={trucks} onAddMaintenance={(m) => setMaintenance(prev => [{id: `m${Date.now()}`, ...m} as MaintenanceRecord, ...prev])} onUpdateMaintenance={(m) => setMaintenance(prev => prev.map(record => record.id === m.id ? m : record))} onDeleteMaintenance={(id) => setMaintenance(prev => prev.filter(record => record.id !== id))} />;
+        return <Maintenance maintenance={maintenance} trucks={trucks} onAddMaintenance={(m) => (() => { assertEdit(['admin', 'mechanic']); const issue = validateMaintenance(m, trucks); if (issue) throw new Error(issue); setMaintenance(prev => [{id: crypto.randomUUID(), ...m} as MaintenanceRecord, ...prev]); })()} onUpdateMaintenance={(m) => (() => { assertEdit(['admin', 'mechanic']); const issue = validateMaintenance(m, trucks); if (issue) throw new Error(issue); setMaintenance(prev => prev.map(record => record.id === m.id ? m : record)); })()} onDeleteMaintenance={(id) => setMaintenance(prev => prev.filter(record => record.id !== id))} />;
       case 'driver-management':
         return <DriverManagement drivers={drivers} onAddDriver={addDriver} onDeleteDriver={deleteDriver} />;
       case 'advanced-reports':
@@ -445,6 +358,7 @@ const App: React.FC = () => {
            onLinkExpense={handleLinkExpense}
         />;
       case 'user-management':
+        if (!isDemo) return <div className="surface"><h2 className="text-xl font-bold">Acessos da empresa</h2><p className="mt-3 text-gray-600">As contas reais são gerenciadas pelo administrador no Firebase Authentication. Permissões são vinculadas à empresa; senhas não são armazenadas nos dados da frota.</p></div>;
         if (currentUser?.role === 'admin') return <UserManagement 
             users={users} 
             onAddUser={addUser} 
@@ -460,7 +374,7 @@ const App: React.FC = () => {
   };
 
   if (!currentUser) {
-      return <Login onLogin={handleLogin} error={loginError} />;
+      return <Login onLogin={handleLogin} error={loginError} busy={isLoading} />;
   }
   
   const viewsWithSaveButton: View[] = [
@@ -468,12 +382,12 @@ const App: React.FC = () => {
       'motorista-externo',
       'driver-management',
       'user-management',
-      'tracking'
+      'tracking', 'maintenance', 'fleet'
   ];
 
   return (
     <APIProvider apiKey={API_KEY} version="weekly">
-    <div className="flex h-screen bg-gray-50 overflow-hidden font-sans">
+    <div className="app-shell flex h-screen bg-gray-50 overflow-hidden font-sans">
       {/* Mobile Backdrop */}
       {isMobileMenuOpen && (
         <div 
@@ -496,7 +410,7 @@ const App: React.FC = () => {
       </div>
       
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="bg-white border-b border-gray-200 px-4 md:px-6 py-3 md:py-4 flex items-center justify-between sticky top-0 z-30 shadow-sm">
+        <header className="app-header bg-white border-b border-gray-200 px-4 md:px-6 py-3 md:py-4 flex items-center justify-between sticky top-0 z-30 shadow-sm">
           <div className="flex items-center gap-3">
             <button 
               onClick={() => setIsMobileMenuOpen(true)}
@@ -511,13 +425,14 @@ const App: React.FC = () => {
           </div>
           
           <div className="flex items-center gap-2 md:gap-4">
-            {viewsWithSaveButton.includes(view) && (
+            {currentUser.role !== 'viewer' && (
               <button
                 onClick={handleSaveData}
-                className="hidden sm:flex items-center px-4 py-2 bg-blue-600 text-white text-sm font-bold rounded-lg shadow-sm hover:bg-blue-700 transition"
+                disabled={isLoading || !dataReady || !hasUnsavedChanges}
+                className="flex items-center px-3 sm:px-4 py-2 bg-brand-600 text-white text-sm font-bold rounded-lg shadow-sm hover:bg-brand-700 transition"
               >
                 <SaveIcon className="h-4 w-4 mr-2" />
-                Salvar
+                {isLoading ? 'Salvando…' : 'Salvar'}
               </button>
             )}
             <div className="flex items-center gap-2 pl-2 border-l border-gray-100">
@@ -526,7 +441,7 @@ const App: React.FC = () => {
                   <span className="text-xs text-gray-400 font-medium">{currentUser.role === 'admin' ? 'Administrador' : 'Operador'}</span>
                </div>
                <div 
-                 className="relative h-8 w-8 md:h-10 md:w-10 bg-blue-100 border border-blue-200 rounded-full flex items-center justify-center text-blue-600 font-bold text-sm md:text-base cursor-pointer overflow-hidden group"
+                 className="relative h-8 w-8 md:h-10 md:w-10 bg-brand-100 border border-brand-200 rounded-full flex items-center justify-center text-brand-600 font-bold text-sm md:text-base cursor-pointer overflow-hidden group"
                  onClick={() => fileInputRef.current?.click()}
                  title="Alterar foto de perfil"
                >
@@ -550,10 +465,11 @@ const App: React.FC = () => {
           </div>
         </header>
         
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 bg-gray-50 relative custom-scrollbar flex flex-col">
+        <main className="app-main flex-1 overflow-y-auto p-4 md:p-6 lg:p-8 bg-gray-50 relative custom-scrollbar flex flex-col">
           <div className="max-w-[1600px] w-full mx-auto flex-1 flex flex-col">
             <ErrorBoundary>
-              {renderView()}
+              <div className="data-status mb-5" role="status"><span>{isDemo ? (currentUser.role === 'admin' ? 'Demonstração do administrador • dados de exemplo' : 'Base local deste usuário • dados salvos neste navegador') : 'Base da empresa • acesso autenticado'}</span><strong>{hasUnsavedChanges ? 'Alterações não salvas' : dataReady ? 'Sem alterações pendentes' : 'Carregando'}</strong></div>
+              <Suspense fallback={<div className="surface">Carregando área...</div>}>{renderView()}</Suspense>
             </ErrorBoundary>
           </div>
           
