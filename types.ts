@@ -33,7 +33,7 @@ export type Role = 'admin' | 'user' | 'mechanic' | 'finance' | 'viewer';
 export interface User {
   id: string;
   username: string;
-  password: string; // In a real-world app, this should be a hash
+  password?: string; // Used only by isolated demonstration accounts; cloud authentication uses Firebase Auth.
   role: Role;
   profilePicture?: string;
 }

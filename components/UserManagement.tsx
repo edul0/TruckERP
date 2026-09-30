@@ -172,7 +172,7 @@ const UserManagement: React.FC<UserManagementProps> = ({ users, onAddUser, onUpd
                                     <span className={`ml-3 px-3 py-1 text-xs font-semibold rounded-full ${
                                         user.role === 'admin' 
                                         ? 'bg-green-100 text-green-800' 
-                                        : 'bg-blue-100 text-blue-800'
+                                        : 'bg-brand-100 text-brand-800'
                                     }`}>
                                         {user.role === 'admin' ? 'Admin' : 'Usuário'}
                                     </span>

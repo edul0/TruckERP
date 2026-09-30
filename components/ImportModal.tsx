@@ -1,71 +1,53 @@
-import React, { useRef } from 'react';
+import { parseCSV, parseMoney } from '../lib/csv';
+import { localDateKey } from '../lib/finance';
+import React, { useRef, useState } from 'react';
 import { X, Upload, FileDown, AlertTriangle } from 'lucide-react';
 
 interface ImportModalProps {
   isOpen: boolean;
+  type: 'internal' | 'external';
   onClose: () => void;
   onImport: (data: any[]) => void;
 }
 
-export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onImport }) => {
+export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onImport, type }) => {
+  const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      const lines = content.split('\n');
-      const data: any[] = [];
-
-      // Skip header (first line)
-      for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line) continue;
-
-        const columns = line.split(';');
-        if (columns.length < 5) continue;
-
-        // Map column index to expense fields
-        data.push({
-          date: columns[0] || new Date().toISOString().split('T')[0],
-          driverId: columns[1] || '', // Needs to match ID or logic to find by name
-          licensePlate: columns[2] || '',
-          destination: columns[3] || '',
-          freightValue: parseFloat(columns[4]) || 0,
-          fueling: parseFloat(columns[5]) || 0,
-          driverExpenses: parseFloat(columns[6]) || 0,
-          toll: parseFloat(columns[7]) || 0,
-          invoice: columns[8] || '',
-          thirdPartyFreight: parseFloat(columns[9]) || 0,
-          seguro: parseFloat(columns[10]) || 0,
-          loadingUnloading: parseFloat(columns[11]) || 0,
-          fines: parseFloat(columns[12]) || 0,
-          others: parseFloat(columns[13]) || 0,
-        });
-      }
-
-      if (data.length > 0) {
-        onImport(data);
-        onClose();
-      }
-    };
-    reader.readAsText(file);
+    setError('');
+    try {
+      const rows = parseCSV(await file.text());
+      if (rows.length < 2) throw new Error('O CSV não contém lançamentos.');
+      const data = rows.slice(1).map((columns, index) => {
+        if (columns.length !== 14) throw new Error('Linha ' + (index + 2) + ': use as 14 colunas do modelo.');
+        return {
+          type, date: columns[0].trim(), driverId: columns[1].trim(), licensePlate: columns[2].trim(),
+          destination: columns[3].trim(), freightValue: parseMoney(columns[4]), fueling: parseMoney(columns[5]),
+          driverExpenses: parseMoney(columns[6]), toll: parseMoney(columns[7]), invoice: columns[8],
+          thirdPartyFreight: parseMoney(columns[9]), seguro: parseMoney(columns[10]), loadingUnloading: parseMoney(columns[11]),
+          fines: parseMoney(columns[12]), others: parseMoney(columns[13]), entryOdometer: 0, exitOdometer: 0
+        };
+      });
+      onImport(data); onClose();
+    } catch (error) { setError(error instanceof Error ? error.message : 'Não foi possível importar o CSV.'); }
+    finally { if (fileInputRef.current) fileInputRef.current.value = ''; }
   };
 
   const downloadTemplate = () => {
     const header = "Data;ID_Motorista;Placa;Origem_Destino;Valor_Frete;Abastecimento;Desp_Motorista;Pedagio;NF;Frete_Terceiro;Seguro;Carga_Descarga;Multas;Outros\n";
-    const example = "2025-04-28;d1;ABC-1234;SP - RJ;5000;1200;150;80;12345;0;15;0;0;0";
+    const example = localDateKey() + ";d1;ABC-1234;SP - RJ;5000;1200;150;80;12345;0;15;0;0;0";
     const blob = new Blob([header + example], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = 'modelo_importacao_erp.csv';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (
@@ -77,9 +59,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onImp
         </div>
 
         <div className="p-6 space-y-6">
-          <div className="bg-blue-50 p-4 rounded-lg flex gap-3 border border-blue-100">
-             <AlertTriangle className="text-blue-600 flex-shrink-0" />
-             <div className="text-sm text-blue-800">
+          {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700 text-sm">{error}</p>}
+          <div className="bg-brand-50 p-4 rounded-lg flex gap-3 border border-brand-100">
+             <AlertTriangle className="text-brand-600 flex-shrink-0" />
+             <div className="text-sm text-brand-800">
                 <p className="font-bold mb-1">Dica de Importação</p>
                 <p>Certifique-se que o arquivo está no formato UTF-8 e utilize o ponto e vírgula (;) como separador.</p>
              </div>
@@ -87,12 +70,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose, onImp
 
           <div className="space-y-4">
             <button 
-              className="w-full flex items-center justify-between p-4 border-2 border-dashed border-gray-200 rounded-xl hover:border-blue-400 hover:bg-blue-50 transition-all group"
+              className="w-full flex items-center justify-between p-4 border-2 border-dashed border-gray-200 rounded-xl hover:border-brand-400 hover:bg-brand-50 transition-all group"
               onClick={() => fileInputRef.current?.click()}
             >
               <div className="flex items-center gap-4">
-                <div className="p-3 bg-gray-100 rounded-full group-hover:bg-blue-100 transition">
-                  <Upload className="text-gray-500 group-hover:text-blue-600" />
+                <div className="p-3 bg-gray-100 rounded-full group-hover:bg-brand-100 transition">
+                  <Upload className="text-gray-500 group-hover:text-brand-600" />
                 </div>
                 <div className="text-left">
                   <p className="font-bold text-gray-800">Selecionar arquivo CSV</p>

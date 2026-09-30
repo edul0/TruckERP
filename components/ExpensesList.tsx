@@ -1,3 +1,6 @@
+import { expenseReport } from '../lib/report';
+import { csvCell } from '../lib/csv';
+import { tripCosts } from '../lib/finance';
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { Expense, Driver, View } from '../types';
 import { 
@@ -59,7 +62,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
 
   const filteredExpenses = useMemo(() => {
     return expenses.filter(exp => {
-      const date = new Date(exp.date);
+      const date = new Date(exp.date + 'T12:00:00');
       const year = date.getUTCFullYear();
       const month = date.getUTCMonth() + 1;
       
@@ -112,21 +115,20 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
 
     filteredExpenses.forEach(exp => {
       const driverName = driverMap.get(exp.driverId) || 'EX-FROTA';
-      const costs = exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
-                    (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0);
+      const costs = tripCosts(exp);
       const net = exp.freightValue - costs;
       
       const row = [
         new Date(exp.date).toLocaleDateString('pt-BR', {timeZone: 'UTC'}),
-        `"${driverName.replace(/"/g, '""')}"`,
-        `"${exp.licensePlate.replace(/"/g, '""')}"`,
-        `"${exp.destination.replace(/"/g, '""')}"`,
-        `"${(exp.clientName || '').replace(/"/g, '""')}"`,
+        driverName,
+        exp.licensePlate,
+        exp.destination,
+        exp.clientName || '',
         exp.freightValue,
         exp.fueling,
         exp.driverExpenses,
         exp.toll,
-        `"${(exp.invoice || '').replace(/"/g, '""')}"`,
+        exp.invoice || '',
         exp.thirdPartyFreight,
         exp.seguro,
         exp.loadingUnloading || 0,
@@ -136,7 +138,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
         net,
         exp.type === 'internal' ? 'Frota Própria' : 'Terceiro'
       ];
-      csvRows.push(row.join(';'));
+      csvRows.push(row.map(csvCell).join(';'));
     });
 
     const csvContent = "\uFEFF" + csvRows.join('\n'); // Add BOM for Excel UTF-8 support
@@ -148,74 +150,24 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast('Exportado com sucesso para CSV!');
   };
 
   const handleExportPdf = async () => {
     setIsGeneratingPdf(true);
-    const input = document.getElementById('printableArea');
-
-    if (!input) {
-      setIsGeneratingPdf(false);
-      showToast('Erro: Elemento de impressão não encontrado.');
-      return;
-    }
-
     try {
-      showToast('Preparando PDF...');
-      const canvas = await html2canvas(input, {
-        scale: 2,
-        useCORS: true,
-        onclone: (document) => {
-          const clonedElement = document.getElementById('printableArea');
-          if (clonedElement) {
-            clonedElement.style.display = 'block';
-            clonedElement.style.position = 'relative';
-            clonedElement.style.left = '0';
-          }
-        }
-      });
-
-      const imgData = canvas.toDataURL('image/png');
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = pdf.internal.pageSize.getHeight();
-
-      const canvasWidth = canvas.width;
-      const canvasHeight = canvas.height;
-      
-      const ratio = canvasWidth / pdfWidth;
-      const imgHeight = canvasHeight / ratio;
-      let heightLeft = imgHeight;
-      let position = 15;
-
-      pdf.addImage(imgData, 'PNG', 10, position, pdfWidth - 20, imgHeight);
-      heightLeft -= (pdfHeight - 15);
-
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight - 15;
-        pdf.addPage();
-        pdf.addImage(imgData, 'PNG', 10, position, pdfWidth - 20, imgHeight);
-        heightLeft -= (pdfHeight - 15);
-      }
-      
-      const typeStr = type === 'internal' ? 'propria' : 'terceiro';
-      const filename = `relatorio_fretes_${typeStr}_${new Date().toISOString().split('T')[0]}.pdf`;
-      pdf.save(filename);
-      showToast('Exportado com sucesso para PDF!');
-    } catch (error) {
-      console.error("Erro ao gerar PDF:", error);
-      showToast('Erro ao gerar PDF do relatório.');
-    } finally {
-      setIsGeneratingPdf(false);
-    }
+      const pdf = await expenseReport(type === 'internal' ? 'Fretes da frota interna' : 'Fretes de terceiros', filteredExpenses, drivers);
+      pdf.save('relatorio-fretes.pdf');
+      showToast('PDF exportado com sucesso.');
+    } catch { showToast('Não foi possível gerar o relatório. Tente novamente.'); }
+    finally { setIsGeneratingPdf(false); }
   };
 
   const stats = useMemo(() => {
     const revenue = filteredExpenses.reduce((sum, exp) => sum + exp.freightValue, 0);
     const costs = filteredExpenses.reduce((sum, exp) => 
-      sum + exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
-      (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0), 0);
+      sum + tripCosts(exp), 0);
     return { revenue, costs, net: revenue - costs };
   }, [filteredExpenses]);
 
@@ -231,7 +183,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
           <p className="text-sm text-gray-500 font-medium">Custos Operacionais</p>
           <p className="text-xl font-bold text-gray-800">{stats.costs.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
         </div>
-        <div className="bg-white p-4 rounded-lg shadow-sm border-l-4 border-blue-500">
+        <div className="bg-white p-4 rounded-lg shadow-sm border-l-4 border-brand-500">
           <p className="text-sm text-gray-500 font-medium">Margem Operacional</p>
           <p className="text-xl font-bold text-gray-800">{stats.net.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</p>
         </div>
@@ -240,7 +192,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
       <div className="bg-white p-6 rounded-lg shadow-md border border-gray-100">
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-4">
           <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-            <FileText className="text-blue-600" /> Registros de Viagens
+            <FileText className="text-brand-600" /> Registros de Viagens
           </h2>
           <div className="flex items-center gap-2 flex-wrap">
              <button 
@@ -264,7 +216,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
             </button>
             <button 
               onClick={() => { setEditingExpense(null); setIsModalOpen(true); }}
-              className="flex items-center px-4 py-2 bg-blue-600 text-white font-bold rounded-lg shadow-md hover:bg-blue-700 transition"
+              className="flex items-center px-4 py-2 bg-brand-600 text-white font-bold rounded-lg shadow-md hover:bg-brand-700 transition"
             >
               <Plus size={18} className="mr-2" /> Novo Frete
             </button>
@@ -338,8 +290,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
             </thead>
             <tbody className="divide-y divide-gray-50">
               {filteredExpenses.map(exp => {
-                 const costs = exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
-                              (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0);
+                 const costs = tripCosts(exp);
                  const net = exp.freightValue - costs;
                  return (
                   <tr key={exp.id} className="hover:bg-gray-50 transition-colors group">
@@ -348,11 +299,11 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                     <td className="p-3 text-sm text-gray-600 font-mono tracking-wider">{exp.licensePlate}</td>
                     <td className="p-3 text-sm text-gray-600">
                       <div>{exp.destination}</div>
-                      {exp.clientName && <div className="text-xs text-blue-600 font-medium mt-0.5">{exp.clientName}</div>}
+                      {exp.clientName && <div className="text-xs text-brand-600 font-medium mt-0.5">{exp.clientName}</div>}
                     </td>
                     <td className="p-3 text-sm font-bold text-emerald-600 text-right">{exp.freightValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
                     <td className="p-3 text-sm text-red-500 text-right">{costs.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</td>
-                    <td className={`p-3 text-sm font-bold text-right ${net < 0 ? 'text-red-600' : 'text-blue-600'}`}>
+                    <td className={`p-3 text-sm font-bold text-right ${net < 0 ? 'text-red-600' : 'text-brand-600'}`}>
                       {net.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                     </td>
                     <td className="p-3">
@@ -380,7 +331,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                         </button>
                         <button 
                           onClick={() => { setEditingExpense(exp); setIsModalOpen(true); }}
-                          className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
+                          className="p-1.5 text-gray-400 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition"
                         >
                           <Edit size={16} />
                         </button>
@@ -402,8 +353,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
         {/* Mobile View: Cards */}
         <div className="grid grid-cols-1 gap-4 md:hidden">
           {filteredExpenses.map(exp => {
-            const costs = exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
-                         (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0);
+            const costs = tripCosts(exp);
             const net = exp.freightValue - costs;
             return (
               <div key={exp.id} className="bg-white p-4 rounded-xl border border-gray-100 shadow-sm space-y-3">
@@ -415,7 +365,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                   </div>
                   <div className="flex gap-1">
                     <button onClick={() => setDanfeExpense(exp)} className="p-2 text-emerald-600 bg-emerald-50 rounded-lg"><FileText size={16} /></button>
-                    <button onClick={() => { setEditingExpense(exp); setIsModalOpen(true); }} className="p-2 text-blue-600 bg-blue-50 rounded-lg"><Edit size={16} /></button>
+                    <button onClick={() => { setEditingExpense(exp); setIsModalOpen(true); }} className="p-2 text-brand-600 bg-brand-50 rounded-lg"><Edit size={16} /></button>
                     <button onClick={() => { setToDelete(exp); setIsConfirmOpen(true); }} className="p-2 text-red-600 bg-red-50 rounded-lg"><Trash2 size={16} /></button>
                   </div>
                 </div>
@@ -424,12 +374,12 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                     <span className="text-gray-500">Localização:</span>
                     <div className="font-medium text-gray-800 text-right">
                        <div>{exp.destination}</div>
-                       {exp.clientName && <div className="text-blue-600">{exp.clientName}</div>}
+                       {exp.clientName && <div className="text-brand-600">{exp.clientName}</div>}
                     </div>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-500">Resultado:</span>
-                    <span className={`font-bold ${net < 0 ? 'text-red-600' : 'text-blue-600'}`}>
+                    <span className={`font-bold ${net < 0 ? 'text-red-600' : 'text-brand-600'}`}>
                       {net.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                     </span>
                   </div>
@@ -471,6 +421,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
           isOpen={isImportModalOpen}
           onClose={() => setIsImportModalOpen(false)}
           onImport={onImportExpenses}
+            type={type}
         />
       )}
 
@@ -536,8 +487,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
             </thead>
             <tbody>
               {filteredExpenses.map(exp => {
-                const costs = exp.fueling + exp.driverExpenses + exp.toll + exp.thirdPartyFreight + exp.seguro + 
-                              (exp.loadingUnloading || 0) + (exp.fines || 0) + (exp.others || 0);
+                const costs = tripCosts(exp);
                 const net = exp.freightValue - costs;
                 return (
                   <tr key={exp.id}>
@@ -548,7 +498,7 @@ export const ExpensesList: React.FC<ExpensesListProps> = ({
                     <td>{exp.clientName || '-'}</td>
                     <td className="currency">{exp.freightValue.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="currency">{costs.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className={`currency font-bold ${net < 0 ? 'text-red-700' : 'text-blue-700'}`}>
+                    <td className={`currency font-bold ${net < 0 ? 'text-red-700' : 'text-brand-700'}`}>
                       {net.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
